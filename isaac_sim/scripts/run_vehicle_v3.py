@@ -85,7 +85,7 @@ _p.add_argument("--wheel-grip", type=float, default=1.0,
                 help="바퀴-지면 마찰 배율 (지면 마찰 × 이 값). 1.0 = 지면 마찰 그대로. "
                      "화성 레골리스 0.58/0.52 에서 등판 한계는 atan(0.52 × 배율): "
                      "1.0 → 27.5°, 1.25 → 33°, 1.5 → 38°. 올리면 더 가파른 곳을 오르지만 "
-                     "앞이 들려 뒤로 넘어가는 일도 는다 (README '바퀴 접지력')")
+                     "앞이 들려 뒤로 넘어가는 일도 는다 (docs/engineering/physics-and-traction.md)")
 _p.add_argument("--cmd-queue", choices=["latest", "fifo"], default="latest",
                 help="주행 명령 구독: latest = 최신 명령 하나만 (기본), fifo = 원래대로 10 개를 "
                      "쌓아 차례로 (명령이 0.5~1.6 초 늦게 듣는 원인 — 비교용)")
