@@ -17,7 +17,6 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", [f"resource/{package_name}"]),
         (f"share/{package_name}", ["package.xml"]),
-        (f"share/{package_name}/worlds", ["worlds/mars_exploration_world.usd"]),
         (f"share/{package_name}/assets/markers", _files("assets/markers/*.usd")),
         (f"share/{package_name}/assets/textures/Mars", _files("assets/textures/Mars/*")),
     ],

@@ -24,8 +24,9 @@ a2_isaac/
 │  ├─ assets/
 │  │  ├─ vehicle/vehicle_v3.usd           # ★ 로버 모델 (액션 그래프 내장)
 │  │  ├─ generated_terrains/terrain_NNNNN/ # 지형 (heightmap · meta · 정답 장애물 지도)
-│  │  ├─ markers/, rocks/, epic_obstacles/, textures/   # 광물 · 바위 · 구조물
-│  │  └─ doosan-robot2/, onrobot_rg2/, d455/, rover/    # 팔 · 원본 그리퍼 · 카메라
+│  │  ├─ markers/                         # 광물 3 종 (tier2_mineral/), 베이스캠프 건물
+│  │  ├─ Western_Stylised_Rock/, epic_obstacles/, textures/   # 바위 · 구조물 · 지형 무늬
+│  │  └─ d455/materials/, rover/SubUSDs/  # 로버 모델이 참조하는 재질 · 무늬
 │  ├─ worlds/                             # terrain_NNNNN.usd
 │  ├─ scripts/
 │  │  ├─ run_vehicle_v3.py                # ★ 시뮬레이터 실행 (단일/멀티 --rovers)
@@ -83,3 +84,6 @@ a2_isaac/
 | `isaac_manipulation/scripts/`, `isaac_perception/scripts/` | 팔 단독 데모와 YOLO 데이터 수집·학습 스크립트. 학습된 모델 파일만 씁니다 |
 | `rqt_views*.launch.py`, `run_vehicle_v4_test.py`, `test_grip_unit.py`, `isaac_sim/scripts/legacy/` | 원본의 디버그 · 실험용 |
 | 원본의 설계 · 일정 · 발표 문서, 패키지별 README | 팀 프로젝트 진행 기록 |
+| 실행 중에 열리지 않는 자산 115 개 (96 MB): `doosan-robot2/` (팔의 URDF · USD 원본), `onrobot_rg2/` (원본 그리퍼의 URDF · mesh), `rover/Mars_Rover.usd`, `d455/rsd455.usd`, `rocks/`, `markers/` 의 이전 광물 모델, `worlds/mars_exploration_world.usd` | 로버 모델(`vehicle_v3.usd`)을 만들 때 쓴 재료이거나 이전 단계의 것입니다. 지형 30 개 · 로버 모델 · 광물 3 종에서 참조를 따라가 닿지 않는 파일만 지웠습니다 (커밋 `2f9810e` 까지 기록에 있음) |
+
+`d455/materials/` 와 `rover/SubUSDs/` 는 이름과 달리 지금도 쓰입니다 — `vehicle_v3.usd` 가 그 안의 재질 파일을 참조합니다.
