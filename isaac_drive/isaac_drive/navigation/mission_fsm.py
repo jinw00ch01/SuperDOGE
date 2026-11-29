@@ -43,9 +43,16 @@ class Mission:
         # reveal 0% 인 채 '완료' 가 되고 로버는 그 자리에 서 버린다 (logs/guard_t15_force2:
         # 구덩이 안에서 anchor 45 개 전부 도달 불가 → reveal 13% 에서 완료).
         # 도달 불가로 버린 것이 있으면 완료하지 않고 처음부터 다시 돈다.
+        #
+        # 다시 도는 횟수에 상한(3)을 두었더니, 잠깐 둘러싸인 것만으로 탐색이 영영 끝났다
+        # (2026-11-29: 넘어졌다 일어난 자리에서 14 초 동안 세 번 다 쓰고 reveal 10 % 에서
+        # '완료' — 그 뒤로는 남이 알려 준 광물만 주우러 다님). 지도는 바뀐다 → 상한 없이
+        # 다시 돌되, 길을 못 찾은 채 연달아 다시 돌 때마다 쉬는 시간을 두 배로 늘린다.
         self.unreachable = 0         # 이번 바퀴에서 도달 불가로 버린 anchor 수
-        self.restarts = 0            # 다시 돈 횟수
-        self.max_restarts = 3
+        self.restarts = 0            # 길을 하나도 못 찾고 연달아 다시 돈 횟수
+        self.restart_hold_base_sec = 2.0
+        self.restart_hold_max_sec = 30.0
+        self.hold_sec = 0.0          # coverage_node 가 이만큼 서 있다가 다시 계획한다
         self.escape_requested = False   # coverage_node 가 보고 위험 표시를 지운다
 
     def is_done(self):
@@ -177,7 +184,8 @@ class Mission:
             cells = astar(self.ogrid.grid, start_ij, goal_ij, cost=cost)
 
         if cells is None:
-            print(f"[mission] anchor ({target[0]:+.1f},{target[1]:+.1f}) 도달 불가, 스킵")
+            if self.restarts == 0:       # 연달아 다시 도는 동안은 같은 줄을 되풀이하지 않는다
+                print(f"[mission] anchor ({target[0]:+.1f},{target[1]:+.1f}) 도달 불가, 스킵")
             self.unreachable += 1
             self.state = "PLAN_PATH"     # 다음 anchor 즉시 시도
             return
@@ -189,6 +197,7 @@ class Mission:
             path[-1] = target
         self.nav.set_path(path)
         self.state = "DRIVE"
+        self.restarts = 0            # 길을 찾았다 → 쉬는 시간을 처음 값으로
         self._log(f"[mission] → anchor ({target[0]:+.1f},{target[1]:+.1f}), "
                   f"path {len(path)}점")
 
@@ -217,12 +226,13 @@ class Mission:
     def _switch_to_next_sector(self):
         self.visit_idx += 1
         if self.visit_idx >= len(self.visit_order):
-            if (self.unreachable > 0 and self.restarts < self.max_restarts
-                    and self.fog.overall_ratio() < 0.9):
+            if self.unreachable > 0 and self.fog.overall_ratio() < 0.9:
                 self.restarts += 1
+                self.hold_sec = min(self.restart_hold_max_sec,
+                                    self.restart_hold_base_sec * 2 ** (self.restarts - 1))
                 print(f"[mission] 길이 없어 버린 anchor 가 {self.unreachable}개 "
                       f"(reveal {self.fog.overall_ratio() * 100:.0f}%) — 완료하지 않고 "
-                      f"처음부터 다시 ({self.restarts}/{self.max_restarts})")
+                      f"{self.hold_sec:.0f} 초 뒤 처음부터 다시 (연달아 {self.restarts}번째)")
                 self.unreachable = 0
                 self.visit_idx = 0
                 self.current_sector = self.visit_order[0]

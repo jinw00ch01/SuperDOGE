@@ -142,6 +142,7 @@ class CoverageNode(Node):
         pose_topic = str(self.get_parameter("pose_topic").value)
         cmd_vel_topic = str(self.get_parameter("cmd_vel_topic").value)
         tick_hz = float(self.get_parameter("tick_hz").value)
+        self._tick_hz = max(tick_hz, 1.0)
         reveal_radius = float(self.get_parameter("reveal_radius").value)
 
         # ── I1: terrain 자산 로드 (파일, numpy) ──
@@ -361,10 +362,11 @@ class CoverageNode(Node):
             # 둘러싸여 갈 곳이 없었다 → 막힘·기울기 표시를 지우고 지도가 갱신될 때까지 잠깐 선다.
             self.mission.escape_requested = False
             self.clear_marks_pub.publish(self._empty_type())
-            self._hold_until_tick = self._tick_index + 60          # 30 Hz 기준 2 초
+            hold = max(2.0, float(getattr(self.mission, "hold_sec", 2.0)))
+            self._hold_until_tick = self._tick_index + int(round(hold * self._tick_hz))
             self.get_logger().warn(
                 "탐색이 막힘 (남은 anchor 전부 도달 불가) — 몸으로 찍은 위험 표시를 지우고 "
-                f"처음부터 다시 계획 ({self.mission.restarts}/{self.mission.max_restarts})")
+                f"{hold:.0f} 초 뒤 처음부터 다시 계획 (연달아 {self.mission.restarts}번째)")
         if self._tick_index < self._hold_until_tick:
             lin, ang = 0.0, 0.0
         elif self.mission.is_done():
