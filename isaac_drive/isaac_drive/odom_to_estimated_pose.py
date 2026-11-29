@@ -1,7 +1,7 @@
 """odom_to_estimated_pose — Isaac Sim 의 GT odom 을 I5 인터페이스로 변환하는 어댑터.
 
 vehicle_v3 는 내장 그래프로 nav_msgs/Odometry 를 /ground_truth/odom 으로
-발행한다 (isaac_ros_topics.md). coverage_node 와 I5 인터페이스 계약은
+발행한다. coverage_node 와 임무 스택은
 geometry_msgs/PoseWithCovarianceStamped (/rover/estimated_pose)를 쓴다.
 이 노드가 그 사이를 메운다 — Odometry.pose 는 PoseWithCovariance 로
 PoseWithCovarianceStamped.pose 와 동일 타입이라 그대로 옮긴다.

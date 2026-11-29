@@ -47,5 +47,5 @@ SuperDOGE 의 설계 근거, 측정 방법, 시험 결과를 주제별로 모은
 ## 문서에 나오는 경로에 대해
 
 - `logs/…` 는 시험 실행의 기록 디렉터리이고, `tools_dev/…` 는 개발 중에 쓴 측정·주입 스크립트입니다. 둘 다 워크스페이스(`~/dev_ws/rover_ws/`)에 있으며 이 저장소에는 포함되어 있지 않습니다.
-- 저장소 안의 측정 도구는 `isaac_sim/rl/probe_traction.py`, `probe_slope.py`, `eval_drive.py`, `isaac_sim/scripts/check_planet_physics.py`, `test_grip_unit.py` 와 시뮬레이터 옵션 `--profile-trace`, `--flip-at` 입니다.
-- 원본 프로젝트 시절의 설계 문서·발표 자료는 상위 [`docs/`](../) 에 기록용으로 남아 있습니다.
+- 저장소 안의 측정 도구는 `isaac_sim/rl/probe_traction.py`, `probe_slope.py`, `eval_drive.py`, `isaac_sim/scripts/check_planet_physics.py` 와 시뮬레이터 옵션 `--profile-trace`, `--flip-at` 입니다.
+- 원본 프로젝트의 코드와 문서 가운데 이 프로젝트에 쓰이지 않는 것은 지웠습니다. 목록은 [저장소 구조](repository-layout.md#원본에서-가져오지-않은-것)에 있습니다.

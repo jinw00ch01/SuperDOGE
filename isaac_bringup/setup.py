@@ -10,15 +10,8 @@ setup(
         ("share/ament_index/resource_index/packages", [f"resource/{package_name}"]),
         (f"share/{package_name}", ["package.xml"]),
         (f"share/{package_name}/launch", [
-            "launch/localization.launch.py",
-            "launch/integrated_localization.launch.py",
             "launch/mvp.launch.py",
             "launch/mvp_multi.launch.py",
-            "launch/rqt_views.launch.py",
-            "launch/rqt_views_multi.launch.py",
-        ]),
-        (f"share/{package_name}/rviz", [
-            "rviz/localization_map.rviz",
         ]),
     ],
     install_requires=["setuptools"],

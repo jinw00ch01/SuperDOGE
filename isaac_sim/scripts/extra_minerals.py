@@ -18,7 +18,7 @@
 종류는 원래 광물의 종류를 그대로 한 번씩 더 쓴다 (배율 2 → 종류별로 정확히 두 배).
 씨앗은 지형의 seed 에서 정하므로 같은 지형·같은 배율이면 늘 같은 자리다.
 
-만드는 prim 은 지형 생성기(`mars_terrain_generator_v4.compose_world`)가 만든 것과 같은
+만드는 prim 은 지형 파일(worlds/terrain_NNNNN.usd)에 원래 들어 있는 광물과 같은
 구조다: <Minerals>/<type>_<id> (Xform, translate, RigidBody + convexHull 충돌) 아래
 Reference 자식이 markers/tier2_mineral/<type>.usd 를 가리킨다.
 """

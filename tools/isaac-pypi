@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# isaac-pypi — Isaac Sim 5.1 (PyPI binary) + ROS2 humble 환경 launcher.
+# isaac-pypi — Isaac Sim 5.1 (PyPI binary) + ROS 2 환경 launcher.
 #
 # 왜 PyPI binary 인가:
-#   사용자(T4) 환경의 source build Isaac Sim 5.1 의 syntheticdata/replicator
-#   통합이 incomplete 한 상태였음 — 카메라 토픽/GT odom 이 dtype 에러로 발행
-#   안 됨. NVIDIA 가 PyPI 로 빌드·배포한 binary 는 한 set 로 정합성 보장되어
-#   같은 USD 가 멀쩡히 동작. 자세한 진단: docs/troubleshooting/
-#     2026-05-24_isaac_camera_topic_regression.md
+#   source build Isaac Sim 5.1 에서는 syntheticdata/replicator 통합이 맞지 않아
+#   카메라 토픽/GT odom 이 dtype 에러로 발행되지 않는 경우가 있었다. NVIDIA 가
+#   PyPI 로 배포한 binary 는 한 set 로 정합성이 보장되어 같은 USD 가 정상 동작한다.
 #
 # 사용:
 #   tools/isaac-pypi <python-script> [args...]
@@ -14,10 +12,10 @@
 #
 # 환경변수 (override 가능):
 #   ISAAC_PYPI_VENV   PyPI venv 경로 (default: ~/dev_ws/isaac_sim_pypi/venv)
-#   ISAAC_ROS2_WS     humble_ws 경로 (default: ~/dev_ws/isaac_sim/IsaacSim-ros_workspaces/humble_ws)
-#                     .bashrc 에 이미 export 되어 있을 가능성 큼 (SETUP_BASHRC.md 참조)
+#   ISAAC_ROS2_WS     humble_ws 경로 (humble 에서만 씀.
+#                     default: ~/dev_ws/isaac_sim/IsaacSim-ros_workspaces/humble_ws)
 #
-# 셋업 가이드: docs/SETUP_ISAAC_PYPI.md
+# 셋업 가이드: docs/engineering/getting-started.md
 
 set -e
 
@@ -39,7 +37,7 @@ PYPI_ROS_LIB="$BRIDGE_DIR/$ISAAC_ROS_DISTRO/lib"
 if [ ! -x "$PYPI_PY" ]; then
     echo "[isaac-pypi] ✗ PyPI venv python not found: $PYPI_PY" >&2
     echo "[isaac-pypi]   ISAAC_PYPI_VENV 환경변수로 본인 venv 경로를 가리키세요." >&2
-    echo "[isaac-pypi]   설치 가이드: docs/SETUP_ISAAC_PYPI.md" >&2
+    echo "[isaac-pypi]   설치 가이드: docs/engineering/getting-started.md" >&2
     exit 1
 fi
 if [ ! -d "$PYPI_ROS_LIB" ]; then
@@ -55,7 +53,7 @@ if [ "$ISAAC_ROS_DISTRO" = "humble" ]; then
     if [ ! -f "$SETUP" ]; then
         echo "[isaac-pypi] ✗ humble_ws setup.bash not found: $SETUP" >&2
         echo "[isaac-pypi]   ISAAC_ROS2_WS 환경변수로 본인 경로를 가리키세요." >&2
-        echo "[isaac-pypi]   가이드: docs/SETUP_ISAAC_PYPI.md" >&2
+        echo "[isaac-pypi]   가이드: docs/engineering/getting-started.md" >&2
         exit 1
     fi
     source "$SETUP"

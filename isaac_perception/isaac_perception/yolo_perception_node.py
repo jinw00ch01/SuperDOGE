@@ -8,7 +8,7 @@ Two channels:
 - wrist (gripper cam): camera optical frame mineral coordinates only.
   Used by arm_executor for precision visual servoing + IK target.
 
-Contract: docs/interfaces/INTERFACE_CONTRACTS.md I2.
+메시지 규격: isaac_interfaces/msg/Detection.msg, DetectionArray.msg.
 """
 from __future__ import annotations
 

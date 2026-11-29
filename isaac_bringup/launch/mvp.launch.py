@@ -1,12 +1,10 @@
 """MVP presentation launch — GT cheat 모드 + 검증된 grip/coverage/arm/supervisor/perception.
 
-화성 rover 자율 mineral 수집 시연용 통합 런치. T5 localization 정공법은
-trn / sun_yaw 정확도 미검증으로 졸업 작업 (별도). 시연용으론 vehicle_v3 의
-GT_SCRIPT 가 발행하는 /ground_truth/odom 을 odom_to_estimated_pose 가
-/rover/estimated_pose 로 forwarding (GT cheat). 매 frame cheat 라 정공법 아님.
-
-졸업 경로: localization.launch.py 가 T5 EKF stack 발행 → odom_to_estimated_pose
-빼고 mvp.launch.py 의 odom_topic 파라미터 swap (코드 변경 X).
+화성 rover 자율 mineral 수집 통합 런치 (단일 로버, namespace 없음).
+위치는 vehicle_v3 의 GT_SCRIPT 가 발행하는 /ground_truth/odom 을
+odom_to_estimated_pose 가 /rover/estimated_pose 로 forwarding 한다 (GT cheat).
+위치 추정 노드를 붙일 때는 그 노드가 /rover/estimated_pose 를 발행하게 하고
+odom_to_estimated_pose 를 빼면 된다 (코드 변경 X).
 
 2터미널 실행:
   T1 (Isaac Sim, source 없이):
@@ -68,8 +66,7 @@ def generate_launch_description() -> LaunchDescription:
         "terrain_id", default_value="terrain_00026",
         description="coverage/mission_manager 가 사용할 terrain. T1 Isaac Sim "
                     "의 --terrain 인자와 같아야 obstacle_grid/baseanchor 정합. "
-                    "default=terrain_00023 (epic obstacle 4종 = T5 localization "
-                    "sun_yaw/TRN 특징점). 다른 terrain 으로 실험 시 명시 전달.")
+                    "다른 terrain 으로 실험 시 명시 전달.")
     terrain_root_arg = DeclareLaunchArgument(
         "terrain_root", default_value=_default_terrain_root(),
         description="terrain_<id> 디렉토리들이 모여있는 루트.")

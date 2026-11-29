@@ -7,27 +7,18 @@
 ```text
 a2_isaac/
 ├─ README.md                              # 프로젝트 개요
-├─ list_to_fix.md                         # 원본 프로젝트의 작업 목록 (기록용)
 │
-├─ docs/
-│  ├─ engineering/                        # ★ 설계 근거 · 측정 · 시험 결과 (주제별 문서)
-│  │                                      # 이하: 원본 프로젝트의 설계 문서·발표 자료 (기록용)
-│  ├─ STUDY_AND_PLAN.md, DEMO_COMMANDS.md
-│  ├─ SETUP_ISAAC_PYPI.md, SETUP_BASHRC.md # Isaac Sim PyPI venv · bashrc 셋업
-│  ├─ interfaces/                         # msg/action 규격
-│  ├─ system_design/, troubleshooting/, tracks/, pm_tools/, slides/, final/, legacy/
-│  └─ *.svg                               # 시스템 구조도 · 임무 흐름도
+├─ docs/engineering/                      # ★ 설계 근거 · 측정 · 시험 결과 (주제별 문서)
+│  └─ terrain_meta_schema.json            # 지형 meta.json 의 JSON Schema
 │
 ├─ tools/
 │  ├─ isaac-pypi                          # Isaac Sim PyPI 환경으로 스크립트를 돌리는 wrapper
-│  └─ hud_tunnel.sh                       # 이미 떠 있는 HUD 를 Cloudflare 터널로 내보내기
+│  └─ hud_tunnel.sh                       # HUD 인터넷 주소 확인 · 닫기
 │
 ├─ isaac_bringup/                         # ① launch 모음
 │  └─ launch/
 │     ├─ mvp_multi.launch.py              # ★ 임무 스택 전체 (로버 1~N 대 + Web HUD)
-│     ├─ mvp.launch.py                    # 단일 로버 (namespace 없음, 원본 구성)
-│     ├─ integrated_localization.launch.py, localization.launch.py   # EKF 위치 추정 (원본)
-│     └─ rqt_views.launch.py, rqt_views_multi.launch.py
+│     └─ mvp.launch.py                    # 단일 로버 (namespace 없음, 원본 구성)
 │
 ├─ isaac_sim/                             # ② 시뮬레이터 · 자산 · 학습
 │  ├─ assets/
@@ -43,9 +34,9 @@ a2_isaac/
 │  │  ├─ wide_gripper.py, contact_grasp.py    # 넓은 집게, 접촉 조건부 부착
 │  │  ├─ asset_paths.py                   # 다른 PC 절대경로로 저장된 재질 경로 고치기
 │  │  ├─ render_portrait.py               # HUD 초상화 찍기
-│  │  ├─ check_planet_physics.py, test_grip_unit.py
-│  │  ├─ mars_terrain_generator_v3.py (v4, v5), build_vehicle_v3.py, bake_m0609_home.py
-│  │  └─ legacy/
+│  │  ├─ camera_gate.py, cpu_pin.py       # 안 보는 카메라 끄기, CPU 코어 배정
+│  │  ├─ spawn_spread.py, extra_minerals.py, terrain_scanner.py   # 출발 자리 · 광물 추가 · 지형 스캐너
+│  │  └─ check_planet_physics.py          # 중력 · 마찰 측정
 │  └─ rl/                                 # 강화학습 (PPO)
 │     ├─ drive_env.py, righting_env.py, balance_env.py   # 구동 조절 · 넘어짐 복구 · 비탈 균형 환경
 │     ├─ ppo.py, train_drive.py, train_right.py, eval_drive.py
@@ -78,7 +69,17 @@ a2_isaac/
 │     ├─ arm_executor_node.py             # ★ 집기 동작 (IK · 손목 카메라 보정 · 마찰 파지 · 취소/HOME)
 │     └─ kinematics.py                    # DH 파라미터 + DLS-IK
 │
-├─ isaac_localization/                    # ⑦ 위치 추정 (원본의 EKF·TRN. 지금 임무 스택은 정답 odom 을 씀)
-│
-└─ isaac_interfaces/                      # ⑧ msg/action (MissionState, Detection, ExecuteArmTask …)
+└─ isaac_interfaces/                      # ⑦ msg/action (MissionState, Detection, ExecuteArmTask …)
 ```
+
+## 원본에서 가져오지 않은 것
+
+원본 저장소에 있던 것 가운데 이 프로젝트를 띄우는 데 쓰이지 않는 것은 지웠습니다. 필요하면 원본 저장소나 이 저장소의 git 기록(커밋 `f180bc0` 까지)에서 볼 수 있습니다.
+
+| 지운 것 | 이유 |
+|---|---|
+| `isaac_localization/` 와 그 launch · rviz 설정 | EKF · 지형 대조 위치 추정. 이 프로젝트의 임무 스택은 정답 odom 을 쓰고 이 패키지를 쓰지 않습니다 |
+| 지형 생성기 (`mars_terrain_generator_v3\~v5.py`), 로버 모델 빌드 스크립트 (`build_vehicle_v3.py` 외), 이전 단계 로버 모델 | 결과물(`worlds/`, `generated_terrains/`, `vehicle_v3.usd`)만 씁니다 |
+| `isaac_manipulation/scripts/`, `isaac_perception/scripts/` | 팔 단독 데모와 YOLO 데이터 수집·학습 스크립트. 학습된 모델 파일만 씁니다 |
+| `rqt_views*.launch.py`, `run_vehicle_v4_test.py`, `test_grip_unit.py`, `isaac_sim/scripts/legacy/` | 원본의 디버그 · 실험용 |
+| 원본의 설계 · 일정 · 발표 문서, 패키지별 README | 팀 프로젝트 진행 기록 |

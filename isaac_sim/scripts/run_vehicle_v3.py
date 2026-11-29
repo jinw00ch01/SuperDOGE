@@ -209,12 +209,12 @@ TERRAIN_DIR = f"{ISAAC_SIM}/assets/generated_terrains/{_a.terrain}"
 ROVER_PRIM = "/World/Rover"
 # rover 의 실시간 transform 은 articulation rigid body 인 Body prim 에서만
 # 갱신됨. ROVER_PRIM (reference xform root) 은 spawn 시점 그대로 고정.
-# build_vehicle_v3.ROVER_CAM 의 경로 패턴 차용: /Root/Vehicle/rover/Body.
+# vehicle_v3.usd 안에서의 경로: /Root/Vehicle/rover/Body.
 ROVER_BODY_PRIM = ROVER_PRIM + "/Vehicle/rover/Body"
 
-# T5 localization (PR #11): vehicle_v3 USD 에 baked 된 좁은 24mm sun camera 를
-# runtime 에 wide lens 로 재설정 + 시각용 sun disk/light 를 World 에 추가해
-# sun_yaw bearing 추출이 안정적으로 동작하도록 한다.
+# 단일 rover 모드: vehicle_v3 USD 에 baked 된 좁은 24mm sun camera 를 runtime 에
+# wide lens 로 재설정 + 시각용 sun disk/light 를 World 에 추가한다 (태양 방위로
+# 방향을 재는 위치 추정 노드용 영상. 그 노드는 이 저장소에 없다).
 SUN_CAMERA_PRIM = f"{ROVER_PRIM}/Vehicle/rover/Body/SunCamera"
 WORLD_SUN_YAW = 0.929
 WORLD_SUN_ELEVATION = math.radians(55.0)
@@ -309,7 +309,7 @@ def _create_overview_graph() -> None:
         },
     )
 
-    # cameraPrim relationship 연결 — build_vehicle_v3 의 _set_targets 패턴 차용.
+    # cameraPrim relationship 연결.
     stage = omni.usd.get_context().get_stage()
     try:
         from isaacsim.core.utils.prims import set_targets
@@ -572,7 +572,7 @@ DEFAULT_ROVER_PRIM = "/World/Rover"
 
 
 # ─── ScriptNode 소스 — 다중 rover 용 ─────────────────────────────────
-# build_vehicle_v3.py 의 GT_SCRIPT / GRASP_SCRIPT 와 동일 동작이지만 stage
+# vehicle_v3.usd 에 내장된 GT_SCRIPT / GRASP_SCRIPT 와 동일 동작이지만 stage
 # 전역 traverse 대신 rover root prim 아래만 검색 → 두 rover 가 같은 stage
 # 에 있어도 서로 간섭하지 않음. rover root 는 스크립트에 박지 않고 노드
 # 자신의 prim path 에서 구한다 (ScriptNode 는 전역 이름공간을 공유하므로
@@ -793,7 +793,7 @@ def _grasp_attach(stage, joint_path, link_path, obj_path):
     # Body0 = right_inner_finger frame origin (knuckle 회전축) 에 mineral attach.
     # 시연용으로 lever arm = 0 유지 → cargo basket 으로 swing 시 mineral inertia
     # 가 회전축 위에 있어 안정.
-    # 졸업 과제 (list_to_fix): 우리 main 의 vehicle_v3.usd 의 right_inner_finger
+    # 남은 과제: vehicle_v3.usd 의 right_inner_finger
     # frame 축 정의 검사 + finger tip 까지 정확한 offset 측정해 시각 개선.
     # T2 제안값 (0.06, 0, 0.14) 시도 → 좌표계 mismatch 의심 + cargo 회전 시
     # lever arm 효과로 oscillation 관찰 (2026-05-26 시연 검증). 원복.

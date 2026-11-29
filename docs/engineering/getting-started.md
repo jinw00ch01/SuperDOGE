@@ -14,7 +14,23 @@
 | GPU | NVIDIA RTX 계열 (개발·시험은 VRAM 8 GB 노트북 1 대에서 했습니다) |
 
 - Isaac Sim 은 `tools/isaac-pypi` 래퍼로 실행합니다. 시스템 ROS(Python 3.12)와 Isaac Sim(Python 3.11)의 환경을 섞지 않게 해 줍니다.
-- 설치 절차는 [`docs/SETUP_ISAAC_PYPI.md`](../SETUP_ISAAC_PYPI.md) 에 있습니다. 원본 프로젝트 시절(Ubuntu 22.04 · Humble)에 쓴 문서라 OS·ROS 버전 표기는 위 표를 따르세요.
+- 설치 절차는 아래 "Isaac Sim 설치" 에 있습니다.
+
+## Isaac Sim 설치
+
+Isaac Sim 은 시스템 Python 과 분리된 Python 3.11 가상환경에 한 번 설치합니다. Ubuntu 24.04 의 기본 Python 은 3.12 라서 3.11 은 `uv` 로 받습니다.
+
+```bash
+uv venv --python 3.11 --seed ~/dev_ws/isaac_sim_pypi/venv
+source ~/dev_ws/isaac_sim_pypi/venv/bin/activate
+pip install "isaacsim[all,extscache]==5.1.0" --extra-index-url https://pypi.nvidia.com
+python -c "import isaacsim; print('OK', isaacsim.__file__)"     # 설치 확인
+deactivate
+```
+
+- 내려받는 양이 수 GB 입니다. 처음 실행할 때 NVIDIA 라이선스 동의를 묻습니다.
+- 다른 경로에 설치했다면 `export ISAAC_PYPI_VENV=/경로/venv` 로 알려 줍니다 (`tools/isaac-pypi` 가 읽습니다).
+- 임무 스택(ROS 2 패키지)은 이 가상환경에 설치하지 않습니다. 시뮬레이터와 임무 스택은 ROS 2 토픽으로만 이어집니다.
 
 ## 빌드
 
