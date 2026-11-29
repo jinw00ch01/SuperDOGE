@@ -53,7 +53,7 @@ from std_msgs.msg import Empty, String
 
 from isaac_interfaces.action import ExecuteArmTask
 from isaac_interfaces.msg import BatteryState, Detection, DetectionArray, MissionState
-from isaac_drive.navigation.path_planner import astar, simplify_path
+from isaac_drive.navigation.path_planner import astar, plan_into_disc, simplify_path
 from isaac_drive.navigation.online_map import (OnlineObstacleLayer,
                                                basecamp_keepout, blank_terrain)
 from isaac_drive.navigation.terrain_loader import load_terrain
@@ -347,6 +347,17 @@ class MissionManagerNode(Node):
         self.declare_parameter("basecamp_fringe_radius_m", 7.5)
         self.declare_parameter("basecamp_arrive_radius_m", 8.0)
         self.declare_parameter("rtb_lin_speed", 0.9)
+        # 기지 복귀 (2026-11-29): 목표는 "도착 원 안의 빈 칸 아무 데나" 다 (한 점이 아니다).
+        #   park_clear_m    서 있는 다른 로버에서 이만큼 안쪽은 도착 자리로 삼지 않는다
+        #                   (안전 거리 stop_m 2.0 m 보다 커야 그 앞에서 멈춰 서지 않는다).
+        #   retry_period    길이 없으면 멈춰 서서 이 간격으로 다시 찾는다 (다른 로버가 비키거나
+        #                   지도가 바뀔 수 있다).
+        #   no_path_timeout 그래도 이만큼 계속 없으면 그 자리에서 임무를 끝낸다.
+        #   fail_dump_dir   길이 없던 순간의 격자를 여기에 남긴다 (원인 분석용, "" = 안 남김).
+        self.declare_parameter("rtb_park_clear_m", 2.5)
+        self.declare_parameter("rtb_retry_period_sec", 1.0)
+        self.declare_parameter("rtb_no_path_timeout_sec", 60.0)
+        self.declare_parameter("rtb_fail_dump_dir", "~/.ros/rtb_no_path")
         self.declare_parameter("teleop_stale_sec", 0.5)
         self.declare_parameter("state_publish_hz", 2.0)
 
@@ -457,6 +468,10 @@ class MissionManagerNode(Node):
         # (x, y, expire_ns) — pick 실패 지점 임시 제외 목록
         self.failed_pick_points: list = []
         self.plan_goal_gap = 0.0        # 마지막 계획의 끝점 ↔ 목표 거리 (m)
+        self._rtb_fail_since_ns = None  # 기지로 가는 길이 없어진 시각 (None = 길 있음)
+        self._rtb_try_ns = 0            # 마지막으로 복귀 경로를 짜 본 시각
+        self._rtb_call_ns = 0           # 마지막 복귀 tick (E-STOP 등으로 끊겼는지 본다)
+        self._rtb_note = ""
         self._seen_dets: list = []      # confirm_hits 의 기억
         self._seen_mem: list = []       # 같은 것, 기억용 (기준이 낮다)
         self._appr_look_ns: int = 0     # 기억한 자리를 가까이서 보기 시작한 시각 (0 = 아님)
@@ -2376,6 +2391,8 @@ class MissionManagerNode(Node):
             self.waypoints = []
             self.wp_idx = 0
             self.last_plan_target = None
+            self._rtb_fail_since_ns = None
+            self._rtb_try_ns = 0
         # EXPLORE / MISSION_COMPLETE / RTB 진입 시 supervisor source 의
         # path/target 을 한 번 청소 — 직전 phase 의 mineral 별·점선이
         # dashboard 에 남아있다가 새 viz tick 전까지 stale 로 보이는 현상
@@ -2419,31 +2436,53 @@ class MissionManagerNode(Node):
             self.cmd_pub.publish(Twist())
             return
 
-        # Basecamp 중심 (0,0) 자체가 obstacle 영역 → goal nudge 실패해 A* fail.
-        # rover 에서 basecamp 향한 방향의 fringe 점을 target 으로 사용.
-        fringe_r = float(self.get_parameter("basecamp_fringe_radius_m").value)
-        if dist_to_center > fringe_r:
-            ux = (bx - rx) / dist_to_center
-            uy = (by - ry) / dist_to_center
-            tx = bx - ux * fringe_r
-            ty = by - uy * fringe_r
-        else:
-            tx, ty = bx, by
-
-        # APPROACH 와 동일하게 A* 한 번 만들어두면 다음부터 같은 target 이라
-        # replan 안 함. RTB 진입 시 _enter_phase 에서 waypoints/last_plan_target
-        # 을 비웠으므로 첫 호출에서 fresh plan 생성.
-        self._maybe_replan(rx, ry, tx, ty)
+        # 기지 중심은 접근 금지 원 안이라 목표로 삼을 수 없다. 예전에는 로버 → 기지 직선이
+        # fringe 원과 만나는 한 점을 목표로 했는데, 그 점이 막히면 (먼저 와서 서 있는 로버,
+        # 새로 본 장애물) "가장 가까운 빈 칸" 이 갇힌 틈이 되어 길이 없었고, 한 번 실패하면
+        # 그 자리에서 임무를 끝냈다 (logs/mtF: 기지 8 m 앞). 지금은 도착 원 안의 빈 칸
+        # 어디든 목표이고, 길이 없으면 멈춰 서서 다시 찾는다.
+        now_ns = self.get_clock().now().nanoseconds
+        if now_ns - self._rtb_call_ns > int(2e9):
+            self._rtb_fail_since_ns = None      # E-STOP·수동·복구로 끊겼다 이어진 것
+            self._rtb_try_ns = 0
+        self._rtb_call_ns = now_ns
+        need = not self.waypoints or self._other_rovers_moved()
+        if need and self._rtb_fail_since_ns is not None:
+            period_ns = int(float(self.get_parameter("rtb_retry_period_sec").value) * 1e9)
+            need = now_ns - self._rtb_try_ns >= period_ns
+        if need:
+            self._rtb_try_ns = now_ns
+            ok = self._plan_rtb(rx, ry, bx, by)
+            if ok and self._rtb_fail_since_ns is not None:
+                waited = (now_ns - self._rtb_fail_since_ns) / 1e9
+                self._rtb_fail_since_ns = None
+                if not self.estop and self.last_error.startswith("RTB"):
+                    self.last_error = ""
+                self.get_logger().info(f"기지로 가는 길을 다시 찾음 ({waited:.1f} 초 만에)")
+                self._event(f"기지로 가는 길을 다시 찾음 ({waited:.0f} 초)")
+            elif not ok and self._rtb_fail_since_ns is None:
+                self._rtb_fail_since_ns = now_ns
+                limit = float(self.get_parameter("rtb_no_path_timeout_sec").value)
+                self.last_error = "RTB: 길 없음 — 다시 찾는 중"
+                self.get_logger().warn(
+                    f"기지로 가는 길 없음 ({self._rtb_note}) — ({rx:.2f},{ry:.2f}) 에 멈춰 서서 "
+                    f"다시 찾는다 (최대 {limit:.0f} 초)")
+                self._event(f"기지로 가는 길 없음 — 멈춰서 다시 찾는 중 (최대 {limit:.0f} 초)")
+                self._dump_rtb_failure(rx, ry)
 
         if not self.waypoints:
-            # A* 실패 — basecamp 까지 obstacle 회피 path 없음. 직진하면
-            # obstacle 통과 위험. 자리에서 MISSION_COMPLETE 로 종료.
-            self._enter_phase(
-                "MISSION_COMPLETE",
-                reason=f"RTB A* failed at ({rx:.2f},{ry:.2f}) — stopping in place")
-            self.last_error = "RTB unreachable"
             self.cmd_pub.publish(Twist())
+            limit_ns = int(float(self.get_parameter("rtb_no_path_timeout_sec").value) * 1e9)
+            if self._rtb_fail_since_ns is not None \
+                    and now_ns - self._rtb_fail_since_ns >= limit_ns:
+                # 끝까지 길이 없다. 장애물을 뚫고 갈 수는 없으니 그 자리에서 끝낸다.
+                self._enter_phase(
+                    "MISSION_COMPLETE",
+                    reason=f"RTB: {limit_ns / 1e9:.0f} 초 동안 길 없음 — "
+                           f"({rx:.2f},{ry:.2f}) 에서 멈춤 (기지까지 {dist_to_center:.1f} m)")
+                self.last_error = "RTB unreachable"
             return
+        tx, ty = self.waypoints[-1]
 
         wp_reach = float(self.get_parameter("waypoint_reach_dist_m").value)
         while self.wp_idx < len(self.waypoints) - 1:
@@ -2453,7 +2492,7 @@ class MissionManagerNode(Node):
             else:
                 break
         gx, gy = self.waypoints[self.wp_idx]
-        # UI 표시 — fringe target 을 분홍 별로.
+        # UI 표시 — 도착 자리를 분홍 별로.
         self._publish_supervisor_viz(target_xy=(tx, ty))
 
         q = self.last_odom.pose.pose.orientation
@@ -2474,6 +2513,85 @@ class MissionManagerNode(Node):
         t.angular.z = max(-max_ang, min(max_ang,
             float(self.get_parameter("steer_gain").value) * heading_err))
         self.cmd_pub.publish(t)
+
+    def _rtb_grid(self):
+        """복귀 계획용 격자 (센서 지도 + 다른 로버 자리)."""
+        base = self.map_layer.ogrid.grid if self.map_layer is not None else None
+        g = self._build_dynamic_grid(base)
+        return self.ogrid.grid if g is None else g
+
+    def _plan_rtb(self, rx: float, ry: float, bx: float, by: float) -> bool:
+        """기지 도착 원 안의 빈 칸까지 경로를 짠다. 못 짜면 waypoints 를 비우고 False."""
+        if self.ogrid is None:
+            return False
+        cs = self.ogrid.cell_size
+        grid = self._rtb_grid()
+        others = self._other_rovers_alive()
+        self._last_plan_other_rovers = others
+        arrive_r = float(self.get_parameter("basecamp_arrive_radius_m").value)
+        fringe_r = float(self.get_parameter("basecamp_fringe_radius_m").value)
+        # 도착 판정(arrive_r)보다 한 칸 안쪽까지 가야 확실히 도착으로 친다.
+        goal_r = max(min(fringe_r, arrive_r), arrive_r - cs) / cs
+        center = ((by + self.ogrid.map_h / 2.0) / cs - 0.5,
+                  (bx + self.ogrid.map_w / 2.0) / cs - 0.5)
+        clear = float(self.get_parameter("rtb_park_clear_m").value) / cs
+        keep = []
+        for (ox, oy) in others.values():
+            keep.append(((oy + self.ogrid.map_h / 2.0) / cs - 0.5,
+                         (ox + self.ogrid.map_w / 2.0) / cs - 0.5, clear))
+        start = self.ogrid.world_to_cell(rx, ry, clip=True)
+        cost = getattr(self.ogrid, "cost", None)
+        # 로버가 부풀린 영역 안에 서 있으면 가까운 빈 칸에서 시작한다 — 로버 반경의 두 배
+        # 안에서, 센서로 본 장애물·기지를 가로지르지 않는 칸만.
+        # (미리 만든 지도를 쓸 때는 부풀리기 전 장애물을 모르므로 로버 반경 + 한 칸까지만.)
+        hard, nudge = None, self.ogrid.robot_radius / cs + 1.0
+        if self.map_layer is not None:
+            hard = self.map_layer.raw & ~self.map_layer._ext
+            nudge = 2.0 * self.ogrid.robot_radius / cs
+        path, note = plan_into_disc(grid, start, center, goal_r, cost=cost, keep_clear=keep,
+                                    max_start_nudge=nudge, hard=hard)
+        self._rtb_note = note
+        self.plan_goal_gap = 0.0
+        if not path:
+            self.waypoints = []
+            self.wp_idx = 0
+            self.get_logger().warn(
+                f"RTB A* no path: start={start} ({note})", throttle_duration_sec=5.0)
+            return False
+        path = simplify_path(grid, path, cost=cost)
+        self.waypoints = [self.ogrid.cell_to_world(i, j) for (i, j) in path]
+        self.wp_idx = 1 if len(self.waypoints) > 1 else 0
+        ex, ey = self.waypoints[-1]
+        self.last_plan_target = (ex, ey)
+        self.get_logger().info(
+            f"RTB A* planned: {len(self.waypoints)} waypoints to ({ex:.2f},{ey:.2f})"
+            + (f" — {note}" if note else ""))
+        return True
+
+    def _dump_rtb_failure(self, rx: float, ry: float) -> None:
+        """길이 없던 순간의 격자를 파일로 남긴다 (나중에 왜 막혔는지 보려고)."""
+        d = str(self.get_parameter("rtb_fail_dump_dir").value)
+        if not d:
+            return
+        try:
+            import os
+            import numpy as np
+            d = os.path.expanduser(d)
+            os.makedirs(d, exist_ok=True)
+            now = self.get_clock().now().nanoseconds
+            f = os.path.join(d, f"{self._my_rover_id or 'rover'}_{now // 1000000}.npz")
+            others = self._other_rovers_alive()
+            extra = {}
+            if self.map_layer is not None:
+                extra = {"raw": self.map_layer.raw, "ext": self.map_layer._ext}
+            np.savez_compressed(
+                f, grid=self._rtb_grid(), rover=np.array([rx, ry]),
+                others=np.array([[x, y] for (x, y) in others.values()]).reshape(-1, 2),
+                cell=self.ogrid.cell_size, size=np.array([self.ogrid.map_w, self.ogrid.map_h]),
+                **extra)
+            self.get_logger().info(f"길 없던 순간의 격자를 남김: {f}")
+        except Exception as e:      # 기록은 실패해도 주행에 영향이 없어야 한다
+            self.get_logger().warn(f"격자 기록 실패: {e}")
 
     def _publish_supervisor_viz(self, target_xy=None) -> None:
         """Supervisor 의 현재 path/target 을 UI 용 토픽으로 발행.
@@ -2528,6 +2646,8 @@ class MissionManagerNode(Node):
                          else "picking" if self.arm_in_flight
                          else f"기울기 반사 — {self._guard_why}" if self._guard_until is not None
                          else "manual" if self.mode == "MANUAL"
+                         else "기지로 가는 길 없음 — 다시 찾는 중"
+                         if self.phase == "RETURN_TO_BASE" and self._rtb_fail_since_ns is not None
                          else self.phase.lower())
         s.last_error = self.last_error
         self.state_pub.publish(s)
