@@ -196,6 +196,17 @@ class ArmExecutorNode(Node):
         # 손목 카메라에 안 잡히는 일이 잦아서(3 번 중 3 번) 예전처럼 그대로 진행한다.
         self.declare_parameter("wrist_presence_classes", ["blue_mineral", "yellow_mineral"])
         self.declare_parameter("wrist_correction_gate_m", 0.15)   # 이보다 먼 검출은 다른 물체로 봄
+        # gate 밖이라도 목표와 같은 종류(wrist_presence_classes)의 광물이 이 거리 안에
+        # 3 장 넘게 같은 자리에 보이면, 광물이 밀려난 것으로 보고 그쪽으로 옮겨 다시 잰다.
+        # (2026-11-29: 앞바퀴에 밀려 18 cm 옮겨진 광물을 손목 카메라가 conf 0.82 로 봤는데도
+        #  gate 밖이라 버리고, 깊이 영상에서 예상 자리에 더 가까운 로버 자신의 바퀴를 집으러 갔다.)
+        self.declare_parameter("wrist_moved_radius_m", 0.32)
+        # 깊이 영상의 덩어리 윗면이 땅에서 이보다 높으면 광물이 아니다 (광물은 높이 23 cm 이하.
+        # 로버 앞바퀴·서스펜션은 땅에서 38~42 cm 로 재였다).
+        self.declare_parameter("wrist_shape_max_height_m", 0.33)
+        # 주입 시험용: 받은 pick 목표를 받침대 좌표에서 (앞, 왼쪽) 으로 이만큼 틀리게 만든다 (m).
+        # 광물이 밀려났거나 위치 추정이 틀린 상황을 일부러 만들어 손목 카메라 보정을 시험한다.
+        self.declare_parameter("test_target_offset_xy", [0.0, 0.0])
         # 손목 카메라의 깊이 영상으로 "땅 위로 솟은 덩어리" 를 직접 잰다 (YOLO 를 거치지
         # 않음). 초록 가스(20 cm 상자)는 위에서 보면 YOLO 가 못 알아보고, 대신 집게
         # 손가락을 가스로 잘못 본다 — 그래서 위치 보정 없이 집다가 손가락이 상자 위에
@@ -791,7 +802,7 @@ class ArmExecutorNode(Node):
             self._ssleep(0.05)
         return self._smono() - t0
 
-    def _wrist_measure(self, expected: np.ndarray):
+    def _wrist_measure(self, expected: np.ndarray, cls: str = ""):
         """손목 카메라 검출로 광물 중심과 윗면을 팔 받침대 좌표로 잰다.
 
         expected (받침대 좌표) 에서 수평으로 gate 안에 있는 검출만 쓰고, 서로
@@ -811,6 +822,9 @@ class ArmExecutorNode(Node):
         samples: List[np.ndarray] = []
         rejected: List[str] = []
         self._wrist_nearest_m = None     # 이번 측정에서 본 광물 중 예상 위치에 가장 가까운 거리
+        self._wrist_moved = None         # gate 밖에서 일관되게 보인 같은 종류 광물의 중심 (받침대 좌표)
+        moved_r = float(self.get_parameter("wrist_moved_radius_m").value)
+        far: List[np.ndarray] = []
         last_stamp = 0
         t_end = self._smono() + 2.5
         while self._smono() < t_end and len(samples) < 5:
@@ -849,6 +863,8 @@ class ArmExecutorNode(Node):
                         s_base = T[:3, :3] @ (R_oc @ surf + mount) + T[:3, 3]
                         best = (off, p_base, s_base)
                     elif off >= gate:
+                        if cls and d.class_name == cls and off < moved_r:
+                            far.append(p_base)
                         dv = (p_base - expected) * 100.0
                         rejected.append(f"{d.class_name} conf={d.confidence:.2f} "
                                         f"예상 위치에서 {off * 100:.0f} cm "
@@ -862,6 +878,11 @@ class ArmExecutorNode(Node):
             self.get_logger().info(
                 f"wrist measure: 쓸 수 있는 검출 {len(samples)}장 — 버린 것: "
                 f"{rejected[-2:] if rejected else '검출 자체가 없음'}")
+            if len(far) >= 3:
+                arr = np.array(far)
+                med_far = np.median(arr, axis=0)
+                if float(np.max(np.linalg.norm((arr - med_far)[:, :2], axis=1))) < 0.05:
+                    self._wrist_moved = med_far          # 여러 장이 같은 자리를 가리킴
             return None
         med = np.median(np.array(samples), axis=0)
         return med[:3], med[3:]
@@ -951,16 +972,30 @@ class ArmExecutorNode(Node):
             return None
         sizes = ndimage.sum(grid, lab, index=range(1, n_lab + 1))
         cms = ndimage.center_of_mass(grid, lab, index=range(1, n_lab + 1))
-        best, best_score = 0, None
+        # 광물보다 높은 덩어리(로버 자신의 앞바퀴·서스펜션, 바위)는 후보에서 뺀다.
+        max_h = float(self.get_parameter("wrist_shape_max_height_m").value)
+        lab_pt = lab[ij[:, 0], ij[:, 1]]
+        h_obj = h[obj]
+        best, best_score, too_tall = 0, None, []
         for k in range(n_lab):
             if sizes[k] < 60:                    # 60 cm² 미만은 잡음
+                continue
+            in_k = lab_pt == k + 1
+            if not in_k.any():
+                continue
+            top_h = float(np.percentile(h_obj[in_k], 95))
+            if top_h > max_h:
+                too_tall.append(top_h)
                 continue
             dist = math.hypot(cms[k][0] * cell - 0.30, cms[k][1] * cell - 0.30)
             if best_score is None or dist < best_score:
                 best, best_score = k + 1, dist
+        if too_tall:
+            log.info("wrist shape: 땅에서 " + ", ".join(f"{v * 100:.0f}" for v in too_tall)
+                     + " cm 높이의 덩어리는 광물보다 높아서 뺌 (로버 자신의 바퀴이거나 바위)")
         if best == 0:
             return None
-        sel = lab[ij[:, 0], ij[:, 1]] == best
+        sel = lab_pt == best
         xy = d[obj][sel]
         top_z = float(np.percentile(P[obj][sel][:, 2], 95))
         # 가장 꼭 맞는 직사각형: 1° 씩 돌려 가며 넓이가 가장 작은 방향.
@@ -1023,6 +1058,12 @@ class ArmExecutorNode(Node):
             goal_handle.abort()
             return ExecuteArmTask.Result(success=False, message="no odom")
 
+        inject = [float(v) for v in self.get_parameter("test_target_offset_xy").value]
+        if any(inject):
+            mineral_world = mineral_world + base_R @ np.array([inject[0], inject[1], 0.0])
+            self.get_logger().warn(
+                f"contact pick: [주입 시험] 목표를 받침대 기준 ({inject[0] * 100:+.0f},"
+                f"{inject[1] * 100:+.0f}) cm 틀리게 받음")
         # 광물 중심을 팔 받침대 좌표로 (roll/pitch 포함 — 경사에서 yaw 만 쓰면
         # 팔 길이 0.5 m 에 기울기 10° 면 9 cm 가 어긋난다).
         center = base_R.T @ (mineral_world - base_xyz)
@@ -1121,8 +1162,20 @@ class ArmExecutorNode(Node):
             for attempt in range(3):
                 if attempt == 2 and not shape_mode:
                     break                                  # YOLO 보정은 두 번까지
-                measured = None if shape_mode else self._wrist_measure(center)
+                cls_goal = str(goal_handle.request.metadata or "")
+                measured = None if shape_mode else self._wrist_measure(center, cls_goal)
                 shape = None
+                moved_to = None if shape_mode else self._wrist_moved
+                if (measured is None and moved_to is not None and attempt == 0
+                        and cls_goal in list(self.get_parameter("wrist_presence_classes").value)):
+                    off = moved_to[:2] - center[:2]
+                    self.get_logger().warn(
+                        f"contact pick: 광물이 예상 위치에서 ({off[0] * 100:+.0f},{off[1] * 100:+.0f}) cm "
+                        f"떨어진 곳에 보임 (손목 카메라, 같은 종류) — 밀려난 것으로 보고 그쪽으로 옮겨 다시 잼")
+                    trial = center.copy()
+                    trial[:2] = moved_to[:2]
+                    if retarget(trial, "밀려난 광물"):
+                        continue
                 if measured is None and use_shape:
                     # YOLO 가 위에서 본 모습을 못 알아봄 → 깊이 영상으로 덩어리를 직접 잰다.
                     shape = self._wrist_measure_shape(center)

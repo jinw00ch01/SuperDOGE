@@ -228,6 +228,24 @@ class MissionManagerNode(Node):
         self.declare_parameter("pick_min_dist_m", 0.30)
         self.declare_parameter("pick_backoff_speed", 0.15)
         self.declare_parameter("pick_reach_slack_m", 0.06)
+        # 광물을 정면에 두고 멈추기. 광물이 받침대에서 옆으로 32 cm 넘게 비껴 있는 채로
+        # 멈추면 앞바퀴가 광물을 밀어 쓰러뜨리고 (18~28 cm 이동), 팔은 빈 자리를 집는다
+        # (2026-11-29: 세 번의 표준 시험에서 pick 실패 4 건이 모두 이 경우였다. 옆으로
+        # 30 cm 안에 두고 멈춘 47 건은 모두 성공).
+        #   · 광물까지 approach_final_aim_m 안이고 사이가 트여 있으면 경로의 칸 중심이
+        #     아니라 광물 자체를 향해 조향한다 (칸 중심은 광물에서 최대 14 cm 떨어져 있다).
+        #   · 그 구간에서 방향이 approach_align_start_rad 넘게 어긋나면 전진을 멈추고
+        #     제자리에서 돌아 approach_align_done_rad 안으로 맞춘 뒤에 다가간다.
+        #   · 그래도 멈춘 자리에서 광물이 옆으로 pick_max_lateral_m 넘게 비껴 있으면
+        #     물러났다가 다시 맞춰 들어간다 (광물 하나에 pick_realign_max 번까지).
+        self.declare_parameter("approach_final_aim_m", 1.5)
+        self.declare_parameter("approach_final_near_m", 0.6)     # 멈출 거리 + 이 값 안이면 무조건
+        self.declare_parameter("approach_align_start_rad", 0.20)
+        self.declare_parameter("approach_align_done_rad", 0.08)
+        self.declare_parameter("approach_align_spin_min", 0.25)      # rad/s 명령의 하한
+        self.declare_parameter("approach_align_timeout_sec", 8.0)
+        self.declare_parameter("pick_max_lateral_m", 0.20)
+        self.declare_parameter("pick_realign_max", 2)
         self.declare_parameter("steer_gain", 1.5)
         self.declare_parameter("detection_stale_sec", 1.5)
         # 접근을 포기하는 기준. 예전에는 "마지막으로 본 지 8 초" 였는데, 장애물을 돌아가는
@@ -510,6 +528,12 @@ class MissionManagerNode(Node):
         # PICK_READY 에 들어와 아직 팔에 명령을 보내지 않은 상태 (멈추기·물러나기 중).
         self._pick_pending: bool = False
         self._pick_adjust: str = ""             # "" | "back" (지나쳐서 물러남) | "fwd" (멀어서 다가감)
+                                                #    | "realign" (옆으로 비껴 서서 물러남)
+        self._pick_realigns = 0                 # 이 광물에 대해 물러나서 다시 맞춘 횟수
+        self._pick_realign_xy = None            # 그 광물의 위치
+        self._appr_aligning = False             # 마지막 구간에서 제자리 회전으로 맞추는 중
+        self._appr_align_since_ns = 0
+        self._appr_align_gave_up = False        # 시간 안에 못 맞춤 — 이번 접근은 그냥 다가감
         # EXPLORE resume cooldown — force stop briefly after any APPROACH/PICK
         # exit so coverage_node can replan from the rover's new position.
         self.explore_entry_ns: int = 0
@@ -1530,6 +1554,8 @@ class MissionManagerNode(Node):
                 self._appr_started_ns = self._sim_now()
                 self._appr_budget_ns = 0
                 self._appr_unseen_logged = False
+                self._appr_aligning = False
+                self._appr_align_gave_up = False
                 if self._chosen_from >= 2:
                     self.get_logger().info(
                         f"기억한 광물 {self._chosen_from}개 중 가장 가까운 "
@@ -1672,6 +1698,18 @@ class MissionManagerNode(Node):
             self.last_det_stamp_ns = 0
             return Twist()
 
+        # 마지막 구간인가: 광물이 가깝고, 남은 경유점이 없거나 남은 길이 사실상 직선이거나
+        # (돌아갈 장애물이 없다) 이미 코앞이다. 계획이 광물에 못 미친 곳에서 끝났어도
+        # (광물 주변 칸이 막힌 것으로 나옴 — 가스 상자에서 흔하다) 마찬가지다: 그 경우에도
+        # 로버는 멈출 거리까지 들어가므로, 발밑의 경유점이 아니라 광물을 보고 들어가야 한다.
+        final_leg = False
+        if dist < float(self.get_parameter("approach_final_aim_m").value):
+            final_leg = (self.wp_idx >= len(self.waypoints) - 1
+                         or dist < stop_d + float(self.get_parameter("approach_final_near_m").value)
+                         or self._approach_remaining() <= 1.15 * dist + 0.05)
+        if final_leg:
+            goal_x, goal_y = tx, ty
+
         q = self.last_odom.pose.pose.orientation
         siny_cosp = 2.0 * (q.w * q.z + q.x * q.y)
         cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
@@ -1680,10 +1718,36 @@ class MissionManagerNode(Node):
         heading_err = math.atan2(math.sin(bearing - yaw), math.cos(bearing - yaw))
 
         lin = self._approach_speed(dist)
+        if final_leg and not self._appr_align_gave_up:
+            sim_ns = self._sim_now()
+            if self._appr_aligning:
+                if abs(heading_err) < float(self.get_parameter("approach_align_done_rad").value):
+                    self._appr_aligning = False
+                elif sim_ns - self._appr_align_since_ns > int(1e9 * float(
+                        self.get_parameter("approach_align_timeout_sec").value)):
+                    self._appr_aligning = False
+                    self._appr_align_gave_up = True
+                    self.get_logger().warn(
+                        f"APPROACH: 광물 쪽으로 방향을 맞추지 못함 (남은 오차 "
+                        f"{math.degrees(heading_err):+.0f}°) — 그대로 다가감")
+            elif abs(heading_err) > float(self.get_parameter("approach_align_start_rad").value):
+                self._appr_aligning = True
+                self._appr_align_since_ns = sim_ns
+                self.get_logger().info(
+                    f"APPROACH: 광물이 정면에서 {math.degrees(heading_err):+.0f}° "
+                    f"(옆으로 {dist * math.sin(heading_err):+.2f} m) — 제자리에서 돌아 맞춤")
+        else:
+            self._appr_aligning = False
+        if self._appr_aligning:
+            lin = 0.0
         if abs(heading_err) > 0.4:
             lin *= 0.3
         t.linear.x = lin
         t.angular.z = float(self.get_parameter("steer_gain").value) * heading_err
+        if self._appr_aligning:
+            spin_min = float(self.get_parameter("approach_align_spin_min").value)
+            if abs(t.angular.z) < spin_min:
+                t.angular.z = math.copysign(spin_min, heading_err)
         max_ang = 1.2
         if abs(heading_err) > 0.4:
             max_ang = min(max_ang, turn_rate_cap(heading_err))
@@ -1733,7 +1797,19 @@ class MissionManagerNode(Node):
             self._pick_adjust = ""
         elif self._pick_adjust == "fwd" and dist <= stop_d:
             self._pick_adjust = ""
+        if self._pick_adjust == "realign":
+            # 물러난다. stop 거리 + resume_buffer 를 넘으면 phase 가 APPROACH 로 돌아가고,
+            # 거기서 제자리 회전으로 광물을 정면에 맞춘 뒤 다시 들어온다.
+            t.linear.x = -v_adj
+            return t
         if not self._pick_adjust:
+            lateral = self._target_lateral()
+            if self._pick_realign_xy is None or self.target is None or math.hypot(
+                    self.target.world_position.x - self._pick_realign_xy[0],
+                    self.target.world_position.y - self._pick_realign_xy[1]) > 1.0:
+                self._pick_realigns = 0
+                self._pick_realign_xy = None if self.target is None else (
+                    self.target.world_position.x, self.target.world_position.y)
             if dist < float(self.get_parameter("pick_min_dist_m").value):
                 self._pick_adjust = "back"
                 self.get_logger().warn(
@@ -1742,6 +1818,14 @@ class MissionManagerNode(Node):
                 self._event(f"광물에 너무 붙음 ({dist:.2f} m) — 물러나서 집기")
             elif self.speed > 0.03:
                 return t                                # 아직 구르는 중 — 설 때까지 기다림
+            elif (abs(lateral) > float(self.get_parameter("pick_max_lateral_m").value)
+                  and self._pick_realigns < int(self.get_parameter("pick_realign_max").value)):
+                self._pick_realigns += 1
+                self._pick_adjust = "realign"
+                self.get_logger().warn(
+                    f"PICK_READY: 광물이 옆으로 {lateral:+.2f} m 비껴 있음 (앞바퀴가 밀 자리) — "
+                    f"물러나서 정면으로 다시 맞춤 ({self._pick_realigns}번째)")
+                self._event(f"광물이 옆으로 {abs(lateral) * 100:.0f} cm 비껴 있음 — 물러나서 다시 맞춤")
             elif dist > stop_d + float(self.get_parameter("pick_reach_slack_m").value):
                 self._pick_adjust = "fwd"
                 self.get_logger().info(
@@ -1752,6 +1836,17 @@ class MissionManagerNode(Node):
         self._send_arm_goal()
         self._pick_pending = not self.arm_in_flight     # 팔 서버가 없으면 다음 tick 에 다시
         return t
+
+    def _target_lateral(self) -> float:
+        """목표가 로버 정면에서 옆으로 얼마나 벗어나 있는가 (m, 왼쪽이 +)."""
+        if self.target is None or self.last_odom is None:
+            return 0.0
+        pose = self.last_odom.pose.pose
+        q = pose.orientation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        dx = self.target.world_position.x - pose.position.x
+        dy = self.target.world_position.y - pose.position.y
+        return -dx * math.sin(yaw) + dy * math.cos(yaw)
 
     def _approach_remaining(self) -> float:
         """로버에서 목표까지 남은 길 (계획한 경로를 따라, m). 경로가 없으면 직선 거리."""
