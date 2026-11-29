@@ -113,6 +113,25 @@ _p.add_argument("--structure-collision", choices=["mesh", "box"], default="mesh"
 _p.add_argument("--flip-at", type=float, default=0.0,
                 help="시험용: 시뮬레이션 시각이 이 값(초)이 되면 첫 로버를 뒤집어 놓는다 "
                      "(넘어짐 복구 self_right_node 시험). 0 = 안 함.")
+_p.add_argument("--physics-usd-sync", choices=["render", "every"], default="render",
+                help="물리 결과(물체 위치)를 장면에 써 넣는 때. render = 그리는 step 에서만 "
+                     "(--render-every 2 면 두 step 에 한 번), every = 모든 step (예전 동작).")
+_p.add_argument("--usd-velocities", choices=["off", "on"], default="off",
+                help="on: 물리 엔진이 물체 속도까지 장면에 써 넣는다 (Isaac 기본). 이 프로젝트는 "
+                     "장면에 쓰인 속도를 읽지 않으므로 기본은 off — 써 넣는 양이 절반으로 준다.")
+_p.add_argument("--cpu-pin", choices=["auto", "off"], default="auto",
+                help="auto: P/E 코어가 섞인 CPU 에서 주 스레드를 P 코어에 둔다 (cpu_pin.py).")
+_p.add_argument("--worker-threads", type=int, default=4,
+                help="시뮬레이터 작업 스레드 수 상한 (0 = Kit 기본 = 코어 수). 작업 스레드는 일이 "
+                     "없어도 CPU 를 쓰며 기다린다 — 16 개일 때 코어 2~3 개 분량이었고, 4 개로 줄여도 "
+                     "속도는 같았다 (2026-11-29 실측).")
+_p.add_argument("--profile-trace", default="",
+                help="주 스레드가 어디에 시간을 쓰는지 기록할 파일 (.gz, chrome://tracing 형식). "
+                     "--profile-at 번째 step 부터 --profile-steps 개 step 동안만 기록한다.")
+_p.add_argument("--profile-at", type=int, default=3000)
+_p.add_argument("--profile-steps", type=int, default=600)
+_p.add_argument("--profile-python", action="store_true",
+                help="--profile-trace 에 Python 함수 호출까지 기록 (느려진다)")
 _p.add_argument("--kit-arg", action="append", default=[],
                 help="Kit 에 그대로 넘길 인자 (반복 가능). 예: "
                      "--kit-arg=--/rtx/reflections/enabled=false")
@@ -138,6 +157,16 @@ _PERF_PRESET_ARGS = [
     "--/rtx/post/dlss/execMode=0",
 ]
 _kit_args = list(_a.kit_arg)
+if _a.worker_threads > 0:
+    # carb.tasking·TBB 스레드 수는 SimulationApp 의 limit_cpu_threads 로 줄인다 (아래). Kit 인자로
+    # 직접 주면 SimulationApp 이 뒤에 붙이는 자기 값(코어 수)에 덮인다.
+    os.environ["PXR_WORK_THREAD_LIMIT"] = str(_a.worker_threads)
+    _kit_args += [f"--/persistent/physics/numThreads={min(_a.worker_threads, 8)}"]
+if _a.profile_trace:
+    _kit_args += ["--/app/profilerBackend=cpu", "--/app/profileFromStart=false",
+                  "--/plugins/carb.profiler-cpu.plugin/saveProfile=1",
+                  "--/plugins/carb.profiler-cpu.plugin/compressProfile=1",
+                  f"--/plugins/carb.profiler-cpu.plugin/filePath={os.path.abspath(_a.profile_trace)}"]
 if _a.render_preset == "performance":
     _kit_args = _PERF_PRESET_ARGS + _kit_args
 elif _a.render_preset == "balanced":
@@ -149,6 +178,7 @@ elif _a.render_preset == "balanced":
 app = SimulationApp({
     "headless": _a.headless,
     "extra_args": _kit_args,
+    **({"limit_cpu_threads": _a.worker_threads} if _a.worker_threads > 0 else {}),
     # SimulationApp 은 headless 일 때만 이 플래그를 적용. GUI 는 main() 에서 처리.
     "disable_viewport_updates": bool(_a.no_viewport and _a.headless),
 })
@@ -554,6 +584,12 @@ import omni.usd
 import omni.graph.core as og
 
 
+try:
+    _GT_ARTIC_CACHE
+except NameError:
+    _GT_ARTIC_CACHE = {}        # ScriptNode prim path → 그 로버의 몸체 prim
+
+
 def setup(db):
     pass
 
@@ -579,24 +615,29 @@ def compute(db):
             my_path = str(db.node.get_prim())
         except Exception:
             return False
-    rover_root = _find_rover_root(my_path)
-    if not rover_root:
-        return False
-    root_prim = stage.GetPrimAtPath(rover_root)
-    if not root_prim or not root_prim.IsValid():
-        return False
-    artic = None
-    for prim in Usd.PrimRange(root_prim):
-        if prim.HasAPI("PhysicsArticulationRootAPI"):
-            artic = prim
-            break
-    if artic is None:
+    # 몸체 prim 은 처음 한 번만 찾는다. 예전에는 프레임마다 로버 아래를 전부 훑었다
+    # (로버 3 대에서 프레임당 약 5 ms — 주 스레드 시간의 8 %).
+    artic = _GT_ARTIC_CACHE.get(my_path)
+    if artic is None or not artic.IsValid():
+        rover_root = _find_rover_root(my_path)
+        if not rover_root:
+            return False
+        root_prim = stage.GetPrimAtPath(rover_root)
+        if not root_prim or not root_prim.IsValid():
+            return False
+        artic = None
         for prim in Usd.PrimRange(root_prim):
-            if prim.GetName() == "base_link" and "m0609" in str(prim.GetPath()):
+            if prim.HasAPI("PhysicsArticulationRootAPI"):
                 artic = prim
                 break
-    if artic is None:
-        return False
+        if artic is None:
+            for prim in Usd.PrimRange(root_prim):
+                if prim.GetName() == "base_link" and "m0609" in str(prim.GetPath()):
+                    artic = prim
+                    break
+        if artic is None:
+            return False
+        _GT_ARTIC_CACHE[my_path] = artic
     cache = UsdGeom.XformCache()
     M = cache.GetLocalToWorldTransform(artic)
     t = M.ExtractTranslation()
@@ -1540,16 +1581,49 @@ def main() -> None:
     # 추적 카메라의 방향 따라가기: step 마다 15 % 씩이던 것을 렌더 간격에 맞춘 같은 빠르기로.
     chase_alpha = 1.0 - 0.85 ** render_every
 
+    if _a.cpu_pin == "auto":
+        from cpu_pin import pin_main_thread
+        print(f"[run_v3] CPU 배치: {pin_main_thread()}")
+    import carb.settings
+    _settings = carb.settings.get_settings()
+    usd_sync_skip = (_a.physics_usd_sync == "render" and render_every > 1)
+    if _a.usd_velocities == "off":
+        _settings.set_bool("/physics/updateVelocitiesToUsd", False)
+        print("[run_v3] 물체 속도는 장면에 쓰지 않음 (--usd-velocities off)")
+    usd_sync_on = True
+    if usd_sync_skip:
+        print("[run_v3] 물리 결과를 장면에 쓰기: 그리는 step 에서만 (--physics-usd-sync render)")
+
     step = 0
     chase_state: dict = {}
     # GPU/RTF 부담 측정용 — 600 step 사이 wall-clock 도 함께 출력.
     import time
     last_log_wall = time.time()
+    cpu_mark = [time.thread_time(), time.process_time()]
     next_step_wall = time.perf_counter()
     try:
         flip_at = float(_a.flip_at)
         while app.is_running():
+            if _a.profile_trace and step in (_a.profile_at, _a.profile_at + _a.profile_steps):
+                import carb.profiler
+                _prof = carb.profiler.acquire_profiler_interface()
+                if step == _a.profile_at:
+                    _prof.startup()
+                    _prof.set_capture_mask(0xFFFFFFFFFFFFFFFF)
+                    if _a.profile_python:
+                        _prof.set_python_profiling_enabled(True)
+                    print(f"[run_v3] profile: 기록 시작 (step {step})")
+                else:
+                    if _a.profile_python:
+                        _prof.set_python_profiling_enabled(False)
+                    _prof.shutdown()
+                    print(f"[run_v3] profile: 기록 끝 → {_a.profile_trace}")
             _do_render = (step % render_every == 0)
+            if usd_sync_skip and _do_render != usd_sync_on:
+                # 물리만 도는 step 에서는 물체 위치를 장면(USD·Fabric)에 쓰지 않는다. 그 step 은
+                # 아무도 그리지 않는데, 쓰는 데만 step 시간의 대부분(약 8 ms 중 6 ms)이 들었다.
+                usd_sync_on = _do_render
+                _settings.set_bool("/physics/updateToUsd", usd_sync_on)
             _ts = time.perf_counter()
             world.step(render=_do_render)
             _te = time.perf_counter() - _ts
@@ -1571,7 +1645,8 @@ def main() -> None:
                     time.sleep(wait)
                 elif wait < -0.1:
                     next_step_wall = time.perf_counter()
-            if terrain_scanner is not None:
+            # 스캐너는 몸체 자세를 장면에서 읽는다 → 자세를 써 넣은 step 뒤에만 돈다.
+            if terrain_scanner is not None and (usd_sync_on or not usd_sync_skip):
                 _t0 = time.perf_counter()
                 try:
                     terrain_scanner.step(float(world.current_time))
@@ -1594,7 +1669,9 @@ def main() -> None:
                     # 동안 연속으로 온다).
                     # 받은 것이 없으면 한 번만 확인한다. 예전에는 늘 8 번 확인했고 (확인 한 번이
                     # 약 0.6 ms) 로버 3 대에서 전체 시간의 11 % 가 여기였다.
-                    for _ in range(8):
+                    # 새 명령 확인은 그리는 step 에서만 한다 (지연 최대 1/60 초). 물리만 도는
+                    # step 에서는 아래의 집게 상태 갱신만 돈다.
+                    for _ in range(8 if _do_render else 0):
                         _seen = grasp_bridge.received
                         grasp_executor.spin_once(timeout_sec=0.0)
                         if grasp_bridge.received == _seen:
@@ -1658,6 +1735,13 @@ def main() -> None:
                           f"그 밖 {_other:.2f} s ({100.0 * _other / max(dt, 1e-6):.0f} %) "
                           f"[집게 bridge {part_wall[0]:.2f} s, 추적 카메라 {part_wall[1]:.2f} s, "
                           f"스캐너 {scan_wall:.2f} s]")
+                    # 주 스레드가 실제로 CPU 를 쓴 시간. 벽시계보다 한참 작으면 주 스레드는
+                    # 기다리는 중(GPU 렌더)이고, 거의 같으면 주 스레드가 한계다.
+                    _cm, _cp = time.thread_time(), time.process_time()
+                    print(f"[run_v3] CPU: 주 스레드 {_cm - cpu_mark[0]:.2f} s "
+                          f"({100.0 * (_cm - cpu_mark[0]) / max(dt, 1e-6):.0f} %), "
+                          f"작업 스레드 합 {(_cp - cpu_mark[1]) - (_cm - cpu_mark[0]):.2f} s")
+                    cpu_mark = [_cm, _cp]
                     step_wall, step_cnt = [0.0, 0.0], [0, 0]
                     part_wall = [0.0, 0.0]
                 if camera_gate is not None:

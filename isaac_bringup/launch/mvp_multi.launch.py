@@ -269,7 +269,40 @@ def _rover_group(ns: str, terrain_dir: str, collection_goal: int,
     ]
 
 
+def _cpu_list(path: str) -> set:
+    try:
+        text = open(path).read().strip()
+    except OSError:
+        return set()
+    out = set()
+    for part in text.split(","):
+        if part:
+            a, _, b = part.partition("-")
+            out.update(range(int(a), int(b or a) + 1))
+    return out
+
+
+def _pin_to_efficiency_cores() -> None:
+    """P/E 코어가 섞인 CPU 에서 ROS 노드를 전부 E 코어에 둔다 (launch 프로세스에 걸면 자식이 물려받는다).
+
+    시뮬레이션 속도는 시뮬레이터 주 스레드 하나가 정하고, 노트북이 뜨거워 CPU 전력이 묶이면
+    그 스레드가 P 코어를 차지하느냐가 속도를 가른다 (isaac_sim/scripts/cpu_pin.py 참고).
+    """
+    p = _cpu_list("/sys/devices/cpu_core/cpus")
+    e = _cpu_list("/sys/devices/cpu_atom/cpus")
+    if not p or not e:
+        return
+    try:
+        os.sched_setaffinity(0, e)
+        print(f"[mvp_multi] CPU 배치: ROS 노드를 E 코어 {min(e)}-{max(e)} 에 둠 "
+              f"(P 코어 {sorted(p)} 는 시뮬레이터 주 스레드용, cpu_pin:=off 로 끔)")
+    except OSError as exc:
+        print(f"[mvp_multi] CPU 배치 실패 ({exc}) — 그대로 진행")
+
+
 def _launch_setup(context, *args, **kwargs):
+    if LaunchConfiguration("cpu_pin").perform(context).strip() == "auto":
+        _pin_to_efficiency_cores()
     rovers_str = LaunchConfiguration("rovers").perform(context).strip()
     # 공백이나 쉼표로 구분 (쉼표면 셸에서 따옴표 없이 쓸 수 있다: rovers:=rover_1,rover_2,rover_3)
     rovers = [r for r in rovers_str.replace(",", " ").split() if r]
@@ -429,5 +462,9 @@ def generate_launch_description() -> LaunchDescription:
             "self_right", default_value="false",
             description="true: 로버가 넘어지면 팔로 다시 세운다 (self_right_node, "
                         "학습한 정책 policies/self_right.npz 필요)."),
+        DeclareLaunchArgument(
+            "cpu_pin", default_value="auto",
+            description="auto: P/E 코어가 섞인 CPU 에서 ROS 노드를 전부 E 코어에 둔다 "
+                        "(P 코어는 시뮬레이터 주 스레드용). off: 운영체제에 맡김."),
         OpaqueFunction(function=_launch_setup),
     ])
