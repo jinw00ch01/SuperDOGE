@@ -28,3 +28,18 @@ Web HUD 의 인터넷 주소를 확인하거나 닫습니다. 주소는 임무 �
 tools/hud_tunnel.sh         # 지금 열려 있는 주소
 tools/hud_tunnel.sh stop    # 닫기
 ```
+
+## record_rovers.py
+
+로버마다 추적 카메라 영상을 처음부터 `MISSION_COMPLETE` 까지 mp4 로 저장합니다 (로버 하나에 파일 하나).
+
+```bash
+source ~/dev_ws/rover_ws/env.sh && source ~/dev_ws/rover_ws/install/setup.bash
+python3 tools/record_rovers.py ~/videos/run1     # 스택을 띄우기 전이나 직후에 실행
+#   → ~/videos/run1/rover_1.mp4, rover_2.mp4, rover_3.mp4
+```
+
+- 영상 서버(`hud_video_node`, 127.0.0.1:8090)에서 추적 카메라 MJPEG 를 받아 ffmpeg 로 넘깁니다. 인코더는 GPU 의 NVENC(`h264_nvenc`), 없으면 `libx264` 입니다.
+- 시간축은 시뮬레이션 시각(odom 의 stamp)입니다. 시뮬레이터가 실시간보다 느려도 영상은 실제 속도로 재생됩니다 (기본 20 fps, `--fps`).
+- 왼쪽 위에 로버 이름 · 임무 단계 · 수집 수 · 경과 시각을 얹습니다. 그 로버가 `MISSION_COMPLETE` 가 되고 3 초(`--tail`) 뒤 그 파일을 닫습니다.
+- 녹화하는 동안은 세 로버의 추적 카메라를 모두 그리므로 시뮬레이터가 녹화하지 않을 때보다 느립니다.
