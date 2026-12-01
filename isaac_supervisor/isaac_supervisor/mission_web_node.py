@@ -983,12 +983,23 @@ def main(args: list[str] | None = None) -> None:
             abort(400)
         try:
             up = urllib.request.urlopen(
-                f"http://{video_host}:{video_port}/stream?topic={topic}", timeout=6.0)
+                f"http://{video_host}:{video_port}/stream?topic={topic}", timeout=10.0)
         except Exception:
             abort(502)
+        # 첫 장을 받은 뒤에 응답을 시작한다. 장이 아직 없을 때(스택이 막 떴거나 그런 토픽이
+        # 없음) 빈 200 으로 끝내면 <img> 는 error 도 내지 않고 검게 남아 다시 연결하지
+        # 않는다 — 503 을 줘야 브라우저가 3 초 뒤 다시 연결한다.
+        try:
+            first = up.read1(65536)
+        except Exception:
+            first = b""
+        if not first:
+            up.close()
+            abort(503)
 
         def relay():
             try:
+                yield first
                 while True:
                     chunk = up.read1(65536)
                     if not chunk:

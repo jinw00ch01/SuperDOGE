@@ -153,6 +153,8 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=int(os.environ.get("WEB_VIDEO_PORT", "8090")))
     ap.add_argument("--tail", type=float, default=3.0, help="MISSION_COMPLETE 뒤 더 찍을 시뮬레이션 초")
     ap.add_argument("--max-wall", type=float, default=3 * 3600.0, help="이만큼(실제 초) 지나면 그만")
+    ap.add_argument("--stop-sim", type=float, default=0.0,
+                    help="시뮬레이션 시각이 이 값(초)이 되면 MISSION_COMPLETE 를 기다리지 않고 멈춤")
     a = ap.parse_args()
     os.makedirs(a.out_dir, exist_ok=True)
     enc = _encoder()
@@ -180,6 +182,9 @@ def main() -> None:
     try:
         while rclpy.ok() and not all(r.closed for r in rovers.values()):
             rclpy.spin_once(node, timeout_sec=0.1)
+            if a.stop_sim > 0 and sim_t and min(sim_t.values()) >= a.stop_sim:
+                print(f"[record] 시뮬레이션 {a.stop_sim:g} 초 — 멈춤", flush=True)
+                break
             if time.time() - start > a.max_wall:
                 print("[record] 시간 제한 — 지금까지 찍은 것으로 닫는다", flush=True)
                 break
