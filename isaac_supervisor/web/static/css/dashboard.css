@@ -485,6 +485,12 @@ body {
 .act-empty { opacity: 0.35; }
 .act-empty .act-icon { color: #5a6a82; }
 
+/* ── 녹화 버튼 ─────────────────────────────────────────────────── */
+.pill-rec { cursor: pointer; color: #ffb3b3; border-color: #a33; background: #1a0b0b; }
+.pill-rec.recording { color: #fff; background: #b31d1d; border-color: #ff5a5a;
+                      animation: rec-blink 1s steps(2, start) infinite; }
+@keyframes rec-blink { to { box-shadow: 0 0 10px rgba(255, 90, 90, 0.9); } }
+
 /* ── Rover selector chips (멀티 rover 모드 전용) ───────────────── */
 .rover-selector {
   display: flex;

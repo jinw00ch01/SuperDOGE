@@ -24,6 +24,8 @@
   // byRover[rid] = {state, odom, path, target, minimap}
   const byRover = {};
   let activeRover = "";  // 선택된 rover_id (selector 와 연동)
+  // 주소에 ?rover=rover_2 를 붙이면 처음부터 그 로버를 고른다 (탭마다 다른 로버를 녹화할 때).
+  const roverFromUrl = new URLSearchParams(location.search).get("rover") || "";
 
   // 광물 아이콘 — 지도 캔버스와 범례(index.html 의 svg)가 같은 path 를 쓴다. 16 px 상자, 중심 (0,0).
   //   blue_mineral   파란 결정 (위아래가 뾰족한 육각 기둥)
@@ -112,7 +114,7 @@
       host.appendChild(chip);
     });
     if (!activeRover || !namespaces.includes(activeRover)) {
-      activeRover = namespaces[0];
+      activeRover = namespaces.includes(roverFromUrl) ? roverFromUrl : namespaces[0];
     }
     updateSelectorActive();
   }
@@ -252,6 +254,9 @@
   sock.on("state", (s) => {
     const rid = s.rover_id || "";
     ensureRover(rid).state = s;
+    if (rec.on && rid === rec.rover && s.state === "MISSION_COMPLETE" && !rec.stopTimer) {
+      rec.stopTimer = setTimeout(() => recStop(), 3000);   // 끝난 모습을 3 초 더 담는다
+    }
     if (!knownRovers.includes(rid)) knownRovers.push(rid);
     if (rid === activeRover) renderStatusFor(rid);
   });
@@ -899,4 +904,76 @@
   }
   refreshUrls();
   setInterval(refreshUrls, 10000);
+
+  /* ── 녹화: 이 탭 화면을 이 브라우저가 녹화해 이 컴퓨터에 내려받는다 ──
+     getDisplayMedia 로 이 탭을 고르게 하고 (preferCurrentTab), MediaRecorder 로 담는다.
+     선택한 로버가 MISSION_COMPLETE 가 되고 3 초 뒤, 또는 버튼을 다시 누르면 멈춘다.
+     파일 이름: <로버>_HUD_<시각>.mp4 (브라우저가 mp4 를 못 만들면 .webm). */
+  const rec = { on: false, rover: "", recorder: null, chunks: [], start: 0,
+                timer: null, stopTimer: null, stream: null, ext: "webm" };
+  const recBtn = $("rec-btn");
+  function recLabel() {
+    if (!recBtn) return;
+    if (!rec.on) { recBtn.textContent = "● REC"; recBtn.classList.remove("recording"); return; }
+    const sec = Math.floor((Date.now() - rec.start) / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2, "0"), ss = String(sec % 60).padStart(2, "0");
+    recBtn.textContent = `■ ${rec.rover} ${mm}:${ss}`;
+    recBtn.classList.add("recording");
+  }
+  function recPickType() {
+    const cands = [["video/mp4;codecs=avc1.640028", "mp4"], ["video/mp4", "mp4"],
+                   ["video/webm;codecs=vp9", "webm"], ["video/webm", "webm"]];
+    for (const [t, ext] of cands) {
+      if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return [t, ext];
+    }
+    return ["", "webm"];
+  }
+  async function recStart() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      alert("이 브라우저는 화면 녹화를 지원하지 않습니다 (Chrome · Edge 권장).");
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 30, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false, preferCurrentTab: true, selfBrowserSurface: "include",
+      });
+    } catch (e) {
+      return;                                   // 사용자가 취소
+    }
+    const [type, ext] = recPickType();
+    rec.recorder = new MediaRecorder(stream, Object.assign(
+      { videoBitsPerSecond: 8000000 }, type ? { mimeType: type } : {}));
+    rec.ext = ext; rec.chunks = []; rec.stream = stream;
+    rec.rover = activeRover || "rover"; rec.start = Date.now(); rec.on = true; rec.stopTimer = null;
+    rec.recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size) rec.chunks.push(ev.data); };
+    rec.recorder.onstop = recSave;
+    stream.getVideoTracks()[0].addEventListener("ended", () => recStop());  // "공유 중지" 를 누름
+    rec.recorder.start(1000);
+    rec.timer = setInterval(recLabel, 500);
+    recLabel();
+  }
+  function recStop() {
+    if (!rec.on) return;
+    rec.on = false;
+    clearTimeout(rec.stopTimer); rec.stopTimer = null;
+    clearInterval(rec.timer);
+    try { if (rec.recorder.state !== "inactive") rec.recorder.stop(); } catch (e) { recSave(); }
+    if (rec.stream) rec.stream.getTracks().forEach((t) => t.stop());
+    recLabel();
+  }
+  function recSave() {
+    if (!rec.chunks.length) return;
+    const blob = new Blob(rec.chunks, { type: rec.ext === "mp4" ? "video/mp4" : "video/webm" });
+    rec.chunks = [];
+    const d = new Date(), p = (n) => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${rec.rover}_HUD_${stamp}.${rec.ext}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  if (recBtn) recBtn.addEventListener("click", () => (rec.on ? recStop() : recStart()));
 })();

@@ -943,7 +943,9 @@ def main(args: list[str] | None = None) -> None:
             if not hmac.compare_digest(key.encode(), token.encode()):
                 abort(403)
             # 키를 주소창에 남기지 않도록 쿠키에 옮기고 키 없는 주소로 돌려보낸다.
-            resp = redirect(request.path)
+            rest = [(k, v) for k, v in request.args.items(multi=True) if k != "key"]
+            from urllib.parse import urlencode
+            resp = redirect(request.path + ("?" + urlencode(rest) if rest else ""))
             resp.set_cookie("hud_key", token, max_age=7 * 24 * 3600, httponly=True,
                             samesite="Lax")
             return resp
