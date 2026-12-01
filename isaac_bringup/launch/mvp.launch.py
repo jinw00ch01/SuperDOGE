@@ -27,13 +27,11 @@ odom_to_estimated_pose 를 빼면 된다 (코드 변경 X).
   - mission_manager_node    (supervisor: EXPLORE/APPROACH/PICK/RTB/COMPLETE + AUTO/MANUAL mux)
   - arm_executor_node       (T2 IK)
   - battery_monitor_node    (mock drain → /battery_state, critical 시 RTB 트리거)
-  - mission_web_node        (Flask+SocketIO, SC2 풍 HUD — http://localhost:8088)
-  - web_video_server        (MJPEG: /camera/* + /perception/*_image_annotated)
+  - mission_web_node        (Flask+SocketIO, SC2 풍 HUD — http://localhost:8088, 카메라 MJPEG 포함)
 
 UI 접속:
   브라우저 http://localhost:8088 (또는 같은 LAN 의 다른 PC 에서 host IP).
-  카메라 영상은 web_video_server 가 :8080 에서 MJPEG 로 별도 서빙 — index.html
-  의 <img src=...> 가 자동 임베드. enable_web_video:=false 로 끌 수 있음.
+  카메라 영상도 같은 주소의 /stream 으로 나온다 (hud_video_node 가 MJPEG 로 만들고 HUD 서버가 중계).
 """
 
 import os
@@ -79,14 +77,6 @@ def generate_launch_description() -> LaunchDescription:
     enable_dashboard_arg = DeclareLaunchArgument(
         "enable_dashboard", default_value="true",
         description="Web mission_dashboard (Flask+SocketIO) 자동 실행 여부.")
-    enable_web_video_arg = DeclareLaunchArgument(
-        "enable_web_video", default_value="true",
-        description="web_video_server MJPEG 스트리머 자동 실행 여부 (apt 설치 필요).")
-    web_video_port_arg = DeclareLaunchArgument(
-        "web_video_port", default_value="8090",
-        description=("web_video_server 가 노출할 HTTP 포트. 8080 은 시스템 nginx 가 "
-                     "차지하는 일이 있어 충돌 회피용으로 8090 default. "
-                     "mission_web_node 에 WEB_VIDEO_PORT 환경변수로 자동 전달."))
     grasp_mode_arg = DeclareLaunchArgument(
         "grasp_mode", default_value="friction",
         description="arm_executor 의 파지 방식 (friction | contact | snap). "
@@ -120,8 +110,6 @@ def generate_launch_description() -> LaunchDescription:
             collection_goal_arg,
             battery_drain_arg,
             enable_dashboard_arg,
-            enable_web_video_arg,
-            web_video_port_arg,
             reveal_radius_arg,
             grasp_mode_arg,
             map_source_arg,
@@ -226,35 +214,26 @@ def generate_launch_description() -> LaunchDescription:
                     "drain_per_tick": LaunchConfiguration("battery_drain_per_tick"),
                 }],
             ),
-            # Web dashboard — Flask + SocketIO, SC2 풍 HUD.
-            # http://localhost:8088 접속. read-only 디자인 단계 — 버튼 비활성.
-            # WEB_VIDEO_PORT 환경변수로 카메라 MJPEG 포트를 전달 (index.html
-            # 의 <img src=...> 가 그 포트로 향함).
+            # Web dashboard — Flask + SocketIO, SC2 풍 HUD. http://localhost:8088 접속.
+            # 카메라 영상은 hud_video_node 가 만들고 이 서버의 /stream 이 중계한다.
             Node(
                 package="isaac_supervisor",
                 executable="mission_web_node",
                 name="mission_web_node",
                 output="screen",
-                additional_env={
-                    "WEB_VIDEO_PORT": LaunchConfiguration("web_video_port"),
-                },
                 parameters=[{
                     "terrain_preview_path": PathJoinSubstitution([
                         terrain_dir, "preview.png"]),
                 }],
                 condition=IfCondition(LaunchConfiguration("enable_dashboard")),
             ),
-            # MJPEG 스트리머 — 브라우저가 <img src="http://host:8080/stream?topic=..."> 로 임베드.
+            # 카메라 영상 서버 (127.0.0.1:8090 전용) — HUD 서버가 /stream 으로 중계한다.
             Node(
-                package="web_video_server",
-                executable="web_video_server",
-                name="web_video_server",
+                package="isaac_supervisor",
+                executable="hud_video_node",
+                name="hud_video_node",
                 output="screen",
-                parameters=[{
-                    "port": LaunchConfiguration("web_video_port"),
-                    "address": "0.0.0.0",
-                }],
-                condition=IfCondition(LaunchConfiguration("enable_web_video")),
+                condition=IfCondition(LaunchConfiguration("enable_dashboard")),
             ),
         ]
     )

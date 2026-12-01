@@ -19,7 +19,7 @@ camera_info 구독자는 세지 않는다 (영상을 안 보면서 info 만 붙�
 구독하는 쪽이 필요할 때만 구독해야 효과가 난다:
   · yolo_perception_node — 손목 영상은 임무 단계가 PICK_READY 이거나 HUD 가 볼 때만
   · arm_executor_node   — 손목 깊이는 팔이 일하는 동안만
-  · web_video_server     — 원래 보는 사람이 있을 때만 구독한다
+  · mission_web_node     — HUD 에서 그 카메라를 보는 브라우저가 있을 때만 구독한다
 """
 from __future__ import annotations
 

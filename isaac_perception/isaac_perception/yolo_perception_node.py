@@ -35,8 +35,8 @@ SENSOR_QOS = QoSProfile(
     depth=5,
 )
 
-# Annotated image 만 RELIABLE 로 발행 — web_video_server (RELIABLE subscribe)
-# 와 QoS 호환을 위해. detection FSM 자체는 SENSOR_QOS 그대로 유지.
+# Annotated image 만 RELIABLE 로 발행 — RELIABLE 로 구독하는 도구(rqt 등)와도
+# QoS 가 맞게. detection FSM 자체는 SENSOR_QOS 그대로 유지.
 ANNOTATED_QOS = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
     durability=DurabilityPolicy.VOLATILE,

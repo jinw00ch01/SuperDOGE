@@ -202,9 +202,8 @@
   }
 
   /* ── 카메라 viewport: active rover 의 스트림으로 연결 + 끊기면 다시 연결 ──
-     web_video_server 는 raw topic path 를 받는다 (URL encoding 하면 /stream
-     핸들러가 토픽을 인식 못 해 검은 화면이 된다).
-     스택(시뮬레이터·web_video_server)이 페이지보다 늦게 뜨거나 재시작되면 <img> 는
+     /stream 은 raw topic path 를 받는다 (URL encoding 하지 않는다).
+     스택(시뮬레이터·HUD 서버)이 페이지보다 늦게 뜨거나 재시작되면 <img> 는
      한 번 error 가 난 뒤 스스로 다시 시도하지 않는다. 그래서
        · error 가 나면 3 초 뒤 다시 연결하고,
        · socket 이 (다시) 연결될 때 = 스택이 다시 떴을 때 전부 새로 연결한다. */

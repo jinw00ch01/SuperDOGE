@@ -6,8 +6,8 @@
 접속 주소
 ---------
 포트 하나(WEB_PORT, 기본 8088)로 화면·상태·카메라 영상을 모두 내보낸다. 카메라는
-web_video_server(127.0.0.1:WEB_VIDEO_PORT)의 MJPEG 를 이 서버가 /stream 으로 다시
-내보내므로, 브라우저는 이 서버 주소 하나만 알면 된다 → localhost 뿐 아니라
+영상 서버 hud_video_node(video_hub.py, 127.0.0.1:WEB_VIDEO_PORT)가 만든 MJPEG 를 이 서버가
+/stream 으로 다시 내보내므로, 브라우저는 이 서버 주소 하나만 알면 된다 → localhost 뿐 아니라
   · 같은 네트워크의 다른 기기:  http://<이 PC 의 IP>:8088  (시작할 때 로그에 찍힌다)
   · 인터넷 주소: WEB_PUBLIC=1 이면 cloudflared 터널을 열어 https://….trycloudflare.com
     주소를 받는다 (PublicTunnel). 주소는 로그와 화면 위쪽에 나온다.
@@ -32,7 +32,7 @@ ACTIONS 버튼 (Socket.IO 'action' → ROS 토픽)
 Endpoints:
   GET /         -> templates/index.html
   GET /static/* -> CSS/JS/이미지
-  GET /stream   -> 카메라 MJPEG (web_video_server 중계)
+  GET /stream   -> 카메라 MJPEG (hud_video_node 중계)
   GET /api/info -> 접속 주소·설정 (같은 네트워크 주소, hud_public 이면 인터넷 주소)
   Socket.IO     -> 'state' 'odom' 'minimap' 'cmd_vel' 'path' 'target' 'event'
                 <- 'action' 'teleop'
@@ -884,8 +884,8 @@ def main(args: list[str] | None = None) -> None:
     ros_node = MissionWebRosNode(sio)
 
     web_port = int(os.environ.get("WEB_PORT", "8088"))
-    video_host = os.environ.get("WEB_VIDEO_HOST", "127.0.0.1")
-    video_port = int(os.environ.get("WEB_VIDEO_PORT", "8080"))
+    video_host = "127.0.0.1"
+    video_port = int(os.environ.get("WEB_VIDEO_PORT", "8090"))
     token = os.environ.get("WEB_TOKEN", "").strip()
     actions_on = os.environ.get("WEB_ACTIONS", "1").strip().lower() not in (
         "0", "false", "no", "off")
@@ -975,14 +975,13 @@ def main(args: list[str] | None = None) -> None:
 
     @app.route("/stream")
     def stream():
-        """web_video_server 의 MJPEG 를 그대로 흘려보낸다 (포트 하나로 모으기)."""
+        """hud_video_node(video_hub.py) 의 MJPEG 를 그대로 흘려보낸다 (포트 하나로 모으기)."""
         topic = request.args.get("topic", "")
         if not re.fullmatch(r"/[A-Za-z0-9_/]{1,120}", topic):
             abort(400)
-        url = (f"http://{video_host}:{video_port}/stream?topic={topic}"
-               f"&type=mjpeg&quality=70")
         try:
-            up = urllib.request.urlopen(url, timeout=6.0)
+            up = urllib.request.urlopen(
+                f"http://{video_host}:{video_port}/stream?topic={topic}", timeout=6.0)
         except Exception:
             abort(502)
 

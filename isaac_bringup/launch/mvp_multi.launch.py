@@ -315,8 +315,6 @@ def _launch_setup(context, *args, **kwargs):
     arrive_r = float(LaunchConfiguration("basecamp_arrive_radius_m").perform(context))
     fringe_r = float(LaunchConfiguration("basecamp_fringe_radius_m").perform(context))
     enable_dashboard = LaunchConfiguration("enable_dashboard").perform(context)
-    enable_web_video = LaunchConfiguration("enable_web_video").perform(context)
-    web_video_port = LaunchConfiguration("web_video_port").perform(context)
     web_port = LaunchConfiguration("web_port").perform(context)
     hud_key = LaunchConfiguration("hud_key").perform(context).strip()
     hud_actions = LaunchConfiguration("hud_actions").perform(context).strip()
@@ -351,7 +349,7 @@ def _launch_setup(context, *args, **kwargs):
             name="mission_web_node",
             output="screen",
             additional_env={
-                "WEB_VIDEO_PORT": str(web_video_port),
+                "WEB_VIDEO_PORT": "8090",
                 "WEB_PORT": str(web_port),
                 "WEB_TOKEN": hud_key,
                 "WEB_ACTIONS": hud_actions,
@@ -362,17 +360,13 @@ def _launch_setup(context, *args, **kwargs):
                 "terrain_preview_path": os.path.join(terrain_dir, "preview.png"),
             }],
         ))
-    if str(enable_web_video).lower() in ("true", "1", "yes"):
+        # 카메라 영상 서버 (127.0.0.1 전용) — HUD 서버가 /stream 으로 중계한다.
         nodes.append(Node(
-            package="web_video_server",
-            executable="web_video_server",
-            name="web_video_server",
+            package="isaac_supervisor",
+            executable="hud_video_node",
+            name="hud_video_node",
             output="screen",
-            parameters=[{
-                "port": int(web_video_port),
-                # 영상은 HUD 서버(web_port)가 /stream 으로 중계한다 — 이 포트는 밖에 열지 않는다.
-                "address": "127.0.0.1",
-            }],
+            additional_env={"WEB_VIDEO_PORT": "8090"},
         ))
     return nodes
 
@@ -400,12 +394,6 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument(
             "enable_dashboard", default_value="true",
             description="mission_web_node (멀티 rover 추적 Web HUD) 활성."),
-        DeclareLaunchArgument(
-            "enable_web_video", default_value="true",
-            description="web_video_server MJPEG 스트리머 활성."),
-        DeclareLaunchArgument(
-            "web_video_port", default_value="8090",
-            description="web_video_server HTTP 포트 (127.0.0.1 전용). HUD 서버가 /stream 으로 중계한다."),
         DeclareLaunchArgument(
             "web_port", default_value="8088",
             description="Web HUD 포트. 화면·상태·카메라 영상이 모두 이 포트 하나로 나간다."),

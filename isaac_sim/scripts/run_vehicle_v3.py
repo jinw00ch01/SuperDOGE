@@ -100,6 +100,8 @@ _p.add_argument("--scanner-hz", type=float, default=2.0, help="지형 스캐너 
 _p.add_argument("--camera-gate", choices=["on", "off"], default="on",
                 help="on: 영상 토픽을 구독하는 쪽이 없는 카메라는 그리지 않는다 (camera_gate.py). "
                      "off: 모든 카메라를 늘 그린다 (예전 동작)")
+_p.add_argument("--chase-res", default="1280x720",
+                help="추적 카메라(HUD) 해상도 WxH. 예전 기본 960x540")
 _p.add_argument("--wrist-merge", choices=["on", "off"], default="on",
                 help="on: 손목 카메라의 컬러와 깊이를 렌더 한 번에서 같이 꺼낸다 (몸체 카메라와 같은 방식). "
                      "off: 따로 두 번 그린다 (예전 동작)")
@@ -243,8 +245,12 @@ OVERVIEW_INFO_TOPIC = "/camera/overview/camera_info"
 # vehicle_v3 reference 와 무관한 World prim 으로 author.
 CHASE_CAM = "/World/ChaseCam"
 CHASE_GRAPH = "/World/ChaseGraph"
-CHASE_W = 960
+CHASE_W = 960          # --chase-res 로 바꾼다 (HUD 에서만 보는 카메라라 임무에는 영향 없음)
 CHASE_H = 540
+try:
+    CHASE_W, CHASE_H = (int(v) for v in str(_a.chase_res).lower().split("x"))
+except ValueError:
+    print(f"[run_v3] --chase-res {_a.chase_res!r} 를 읽지 못함 — {CHASE_W}x{CHASE_H} 그대로")
 CHASE_TOPIC = "/camera/chase/image_raw"
 CHASE_INFO_TOPIC = "/camera/chase/camera_info"
 # rover local frame 기준 chase cam offset (x=뒤, z=위, y=좌우 평행). rover

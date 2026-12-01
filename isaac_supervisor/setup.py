@@ -38,6 +38,7 @@ setup(
             "battery_monitor_node = isaac_supervisor.battery_monitor_node:main",
             "mission_manager_node = isaac_supervisor.mission_manager_node:main",
             "mission_web_node = isaac_supervisor.mission_web_node:main",
+            "hud_video_node = isaac_supervisor.video_hub:main",
         ],
     },
 )
