@@ -59,7 +59,8 @@ def _encoder() -> list:
 class Screencast:
     """화면 없는 Chrome 의 탭 하나를 열어 두고, 그려질 때마다 JPEG 를 받아 latest 에 둔다."""
 
-    def __init__(self, url: str, w: int, h: int, quality: int) -> None:
+    def __init__(self, url: str, w: int, h: int, quality: int, hide_address: bool = False) -> None:
+        self.hide_address = hide_address
         self.url, self.w, self.h, self.quality = url, w, h, quality
         self.latest = None
         self.lock = threading.Lock()
@@ -106,6 +107,12 @@ class Screencast:
                 break
             except Exception:
                 time.sleep(1.0)
+        if self.hide_address:
+            # 접속 주소 알약(이 PC 의 IP, 인터넷 주소)을 영상에 담지 않는다 — 공개할 영상용.
+            css = "#url-pill,#url-pill-pub{display:none !important}"
+            self._send("Page.addScriptToEvaluateOnNewDocument", {"source": (
+                "document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');"
+                f"s.textContent='{css}';document.head.appendChild(s);}});")})
         self._send("Page.navigate", {"url": self.url})
         self._send("Page.startScreencast", {"format": "jpeg", "quality": self.quality,
                                             "maxWidth": self.w, "maxHeight": self.h,
@@ -153,13 +160,15 @@ def main() -> None:
     ap.add_argument("--timebase", choices=["sim", "wall"], default="sim")
     ap.add_argument("--tail", type=float, default=3.0)
     ap.add_argument("--max-wall", type=float, default=3 * 3600.0)
+    ap.add_argument("--hide-address", action="store_true",
+                    help="왼쪽 위의 접속 주소 알약을 숨기고 녹화 (공개할 영상용)")
     ap.add_argument("--stop-sim", type=float, default=0.0,
                     help="시뮬레이션 시각이 이 값(초)이 되면 MISSION_COMPLETE 를 기다리지 않고 멈춤")
     a = ap.parse_args()
     w, h = (int(v) for v in a.size.lower().split("x"))
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
 
-    cast = Screencast(f"{a.url.rstrip('/')}/?rover={a.rover}", w, h, a.quality)
+    cast = Screencast(f"{a.url.rstrip('/')}/?rover={a.rover}", w, h, a.quality, a.hide_address)
     threading.Thread(target=cast.run, daemon=True).start()
     enc = _encoder()
     ff = subprocess.Popen(

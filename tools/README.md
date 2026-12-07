@@ -58,6 +58,7 @@ PYTHONPATH=~/dev_ws/rover_ws/venv/lib/python3.12/site-packages:$PYTHONPATH \
 
 - 화면 없는 Chrome(임시 프로필)이 `http://localhost:8088/?rover=<로버>` 를 1920×1080 으로 열고, DevTools 화면 전송으로 받은 장을 ffmpeg(NVENC)로 넘깁니다. HUD 가 아직 없으면 뜰 때까지 기다립니다.
 - 시간축은 시뮬레이션 시각이라 실제 속도로 재생됩니다 (`--timebase wall` 이면 보이던 그대로). 시뮬레이션이 시작되기 전은 담지 않습니다.
+- `--hide-address` 를 주면 왼쪽 위의 접속 주소 알약(이 PC 의 IP, 인터넷 주소)을 숨기고 녹화합니다. 공개할 영상에 씁니다.
 - 고른 로버가 `MISSION_COMPLETE` 가 되고 3 초 뒤 멈춥니다 (`--until all` 이면 모든 로버). `--stop-sim <초>` 를 주면 그 시뮬레이션 시각에 멈춥니다.
 - 화면 위쪽에 HUD 의 접속 주소(같은 네트워크 · 인터넷)가 보입니다 — 접속 키는 보이지 않습니다.
 
