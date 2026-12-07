@@ -14,9 +14,10 @@
 
 **바로 가기** · [원본 대비 변경 사항](docs/engineering/changes-from-original.md) · [강화학습 실험](docs/engineering/reinforcement-learning.md) · [개발 방식과 검증 체계](docs/engineering/process-and-verification.md) · [시작하기](docs/engineering/getting-started.md) · [문서 목록](docs/engineering/README.md)
 
+https://github.com/user-attachments/assets/bcdd5f58-404b-4bd7-9898-60ec327719f2
+
 <p align="center">
-  <a href="docs/assets/hud_mission.mp4"><img src="docs/assets/hud_mission_poster.jpg" alt="관제 화면을 녹화한 시험 영상의 한 장면. 위에 카메라 세 칸, 아래에 탐색 지도와 상태 수치, 이벤트 기록이 있다" width="960"></a><br>
-  <sub>시험 영상 (40 초, 5 배속). 그림을 누르면 재생된다. 로버 3 대가 지도 없이 출발해 광물을 3 개씩 모으고 기지로 돌아올 때까지, 실행 중인 관제 화면(Web HUD)을 처음부터 끝까지 녹화한 것이다. 화면은 rover_1 을 고른 상태이고, 각 칸의 뜻은 <a href="#관제-화면-web-hud">3장의 관제 화면</a>에 있다.</sub>
+  <sub>시험 영상 (40 초, 5 배속). 로버 3 대가 지도 없이 출발해 광물을 3 개씩 모으고 기지로 돌아올 때까지, 실행 중인 관제 화면(Web HUD)을 처음부터 끝까지 녹화한 것이다. 화면은 rover_1 을 고른 상태이고, 각 칸의 뜻은 <a href="#관제-화면-web-hud">3장의 관제 화면</a>에 있다. 재생기가 보이지 않으면 <a href="docs/assets/hud_mission.mp4">저장소의 파일</a>로 볼 수 있다.</sub>
 </p>
 
 ---
