@@ -4,6 +4,11 @@
 
 > 팀 프로젝트 원본(`a-2_isaac`)과 SuperDOGE 의 항목별 차이입니다. 각 항목의 측정·근거는 [엔지니어링 문서 목록](README.md)의 해당 문서에 있습니다.
 
+<p align="center">
+  <img src="../assets/before_after.png" alt="원본과 SuperDOGE 의 수치 여섯 개를 나란히 놓은 막대 그래프"><br>
+  <sub>수치로 잰 항목 여섯 개. 값의 출처는 아래 표의 각 행과 해당 문서입니다 (<code>docs/assets/make_charts.py</code>).</sub>
+</p>
+
 | 항목 | 원본 | SuperDOGE |
 |---|---|---|
 | 중력 | 지구 9.81 m/s² | **화성 3.72 m/s²** (`--physics mars`, 기본값) |

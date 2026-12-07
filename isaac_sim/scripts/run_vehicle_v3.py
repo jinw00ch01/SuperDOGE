@@ -102,6 +102,11 @@ _p.add_argument("--camera-gate", choices=["on", "off"], default="on",
                      "off: 모든 카메라를 늘 그린다 (예전 동작)")
 _p.add_argument("--chase-res", default="1280x720",
                 help="추적 카메라(HUD) 해상도 WxH. 예전 기본 960x540")
+_p.add_argument("--chase-offset", default="-6,0,3",
+                help="추적 카메라 자리: 로버 기준 앞(+)·뒤(−), 왼쪽(+)·오른쪽(−), 위 (m). "
+                     "기본은 정후방 6 m · 위 3 m. 집는 모습을 가까이 찍을 때는 '2.6,-2.2,1.5' 처럼.")
+_p.add_argument("--chase-target-z", type=float, default=1.0,
+                help="추적 카메라가 바라보는 높이 (로버 기준점 위, m)")
 _p.add_argument("--wrist-merge", choices=["on", "off"], default="on",
                 help="on: 손목 카메라의 컬러와 깊이를 렌더 한 번에서 같이 꺼낸다 (몸체 카메라와 같은 방식). "
                      "off: 따로 두 번 그린다 (예전 동작)")
@@ -258,7 +263,13 @@ CHASE_INFO_TOPIC = "/camera/chase/camera_info"
 # 위쪽 3m, 옆 0 (정후방). target 은 rover origin 보다 약간 위(+1.0) 로 잡아
 # 부감 효과.
 CHASE_OFFSET_LOCAL = (-6.0, 0.0, 3.0)
-CHASE_TARGET_Z_BIAS = 1.0
+CHASE_TARGET_Z_BIAS = float(_a.chase_target_z)
+try:
+    CHASE_OFFSET_LOCAL = tuple(float(v) for v in str(_a.chase_offset).split(","))
+    assert len(CHASE_OFFSET_LOCAL) == 3
+except (ValueError, AssertionError):
+    CHASE_OFFSET_LOCAL = (-6.0, 0.0, 3.0)
+    print(f"[run_v3] --chase-offset {_a.chase_offset!r} 를 읽지 못함 — 기본 자리 그대로")
 
 
 def _add_overview_camera(stage) -> str:

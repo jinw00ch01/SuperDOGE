@@ -44,6 +44,7 @@ python3 tools/record_rovers.py ~/videos/run1     # 스택을 띄우기 전이나
 - 왼쪽 위에 로버 이름 · 임무 단계 · 수집 수 · 경과 시각을 얹습니다. 그 로버가 `MISSION_COMPLETE` 가 되고 3 초(`--tail`) 뒤 그 파일을 닫습니다.
 - 녹화하는 동안은 세 로버의 추적 카메라를 모두 그리므로 시뮬레이터가 녹화하지 않을 때보다 느립니다.
 - `--stop-sim 100` 을 주면 `MISSION_COMPLETE` 를 기다리지 않고 시뮬레이션 100 초에 멈춥니다 (짧은 장면만 찍을 때).
+- 추적 카메라의 자리는 시뮬레이터 옵션으로 바꿉니다. 기본은 로버 정후방 6 m · 위 3 m 이고, 집는 모습을 가까이 찍을 때는 `--chase-offset 3.0,-2.4,1.6 --chase-target-z 0.4` (앞 3 m · 오른쪽 2.4 m · 위 1.6 m 에서 로버 기준점 위 0.4 m 를 봄) 처럼 줍니다. HUD 의 ROVER – CHASE 화면도 같이 바뀝니다.
 
 ## record_hud.py
 
@@ -61,3 +62,17 @@ PYTHONPATH=~/dev_ws/rover_ws/venv/lib/python3.12/site-packages:$PYTHONPATH \
 - 화면 위쪽에 HUD 의 접속 주소(같은 네트워크 · 인터넷)가 보입니다 — 접속 키는 보이지 않습니다.
 
 다른 컴퓨터의 브라우저에서 녹화하려면 HUD 왼쪽 위 **● REC** 를 누르고 그 탭을 공유합니다 ([Web HUD](../docs/engineering/web-hud.md)).
+
+## record_righting.py
+
+넘어짐 복구 정책을 로버 여러 대로 한 화면에 찍습니다 (임무 스택 없이, 학습 환경만).
+
+```bash
+tools/isaac-pypi tools/record_righting.py --out ~/videos/righting_trained.mp4
+tools/isaac-pypi tools/record_righting.py --out ~/videos/righting_untrained.mp4 --policy untrained
+```
+
+- 학습 환경(`isaac_sim/rl/righting_env.py`)을 그대로 쓰고, 로버를 평평한 곳에 격자(`--grid 3x3`, `--spacing 3.2`)로 놓아 고정 카메라로 그립니다. 일어선 로버는 평가와 같은 방식으로 팔을 접습니다.
+- 같은 `--seed` 면 떨어뜨리는 자세가 같습니다. `--policy untrained` 는 가중치를 막 초기화한 신경망이라, 학습 전·후를 같은 출발 상태로 나란히 놓을 수 있습니다.
+- 끝나면 몇 대가 몇 초에 일어섰는지 한 줄로 출력합니다. 결과는 [강화학습 실험](../docs/engineering/reinforcement-learning.md) 문서에 있습니다.
+- 로버 모델의 재질 경로를 임무 시뮬레이터와 같은 방식으로 고친 복사본을 씁니다 (그대로 읽으면 로버가 빨갛게 나옵니다).

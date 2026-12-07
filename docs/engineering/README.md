@@ -11,6 +11,7 @@ SuperDOGE 의 설계 근거, 측정 방법, 시험 결과를 주제별로 모은
 | [시작하기](getting-started.md) | 요구 사항, 빌드, 실행 명령, 옵션을 찾을 곳 |
 | [저장소 구조](repository-layout.md) | 패키지·스크립트 단위의 전체 트리 |
 | [원본 대비 변경 사항](changes-from-original.md) | 원본 프로젝트와의 항목별 비교표 |
+| [개발 방식과 검증 체계](process-and-verification.md) | 변경이 거친 순서, 시험 방법 일곱 가지, 사례 세 건 |
 
 ## 시뮬레이션 충실도
 

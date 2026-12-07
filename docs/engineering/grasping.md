@@ -4,6 +4,15 @@
 
 > "순간이동해 붙이는" 파지를 걷어내고, 넓은 평행 집게로 조여 마찰만으로 드는 방식으로 바꾼 과정입니다.
 
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="../assets/grasp_before.gif" alt="원본 방식: 좁은 집게가 광물 옆에 닿자 광물이 손가락에 붙어 올라간다"><br><sub>원본 방식 (<code>--grasp magic --gripper rg2</code>, <code>grasp_mode:=snap</code>). 집게가 10 cm 까지만 벌어져 광물을 쥘 수 없고, 광물이 손가락으로 옮겨 붙습니다.</sub></td>
+    <td width="50%" align="center"><img src="../assets/grasp_after.gif" alt="개선판: 넓은 평행 집게가 광물을 양쪽에서 조여 들어 올린다"><br><sub>개선판 (기본값). 넓은 집게로 조여 마찰만으로 들어 적재함에 놓습니다. 부착용 joint 는 없습니다.</sub></td>
+  </tr>
+</table>
+
+두 영상은 2026-12-07 에 같은 조건(terrain_00015, 로버 1 대, 같은 광물 `green_gas_0009`)으로 한 번씩 찍었고 1.6 배속입니다. 집기 자리에 선 뒤 집기를 마칠 때까지 원본 방식은 약 15 초, 마찰 파지는 약 22 초가 걸렸습니다. 추적 카메라는 `--chase-offset 3.0,-2.4,1.6 --chase-target-z 0.4` 로 앞쪽 옆에 두었습니다.
+
 ## 접촉 조건부 부착 (`isaac_sim/scripts/contact_grasp.py`, `arm_executor_node.py`)
 
 - 팔: 공구 축을 수직 아래로 두고 손끝을 인식한 광물 중심 위 24 cm 로 가져간 뒤, 4 cm/s 로 내리면서 pickup 을 계속 보냅니다.
