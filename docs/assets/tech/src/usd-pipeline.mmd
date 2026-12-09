@@ -1,0 +1,18 @@
+%%{init: {"themeVariables": {"fontSize": "22px"}, "flowchart": {"subGraphTitleMargin": {"top": 6, "bottom": 22}, "nodeSpacing": 24, "rankSpacing": 40, "wrappingWidth": 460, "useMaxWidth": false, "htmlLabels": true}} }%%
+flowchart TB
+  subgraph TER["지형 (원본에서 만든 파일 그대로)"]
+    direction LR
+    TG["지형 생성기<br/>seed 로 기복, 크레이터, 언덕, 능선"] --> NPY["heightmap.npy, obstacle_grid.npy<br/>meta.json: 광물, 기지, 출발 자리, 마찰 구역"]
+    TG --> TUSD["terrain_only.usd, rocks_merged.usd<br/>epic_obstacles.usd"] --> WORLD["worlds/terrain_NNNNN.usd<br/>reference 로 합성, 광물은 rigid body"]
+  end
+  subgraph ROV["로버 (원본에서 만든 파일 그대로)"]
+    direction LR
+    VB["조립<br/>6륜 차체 + M0609 팔 + RG2-FT + 카메라"] --> V3["vehicle_v3.usd<br/>flatten 한 단일 파일, ActionGraph 내장"]
+  end
+  subgraph RUN["실행 시점 · run_vehicle_v3.py (SuperDOGE)"]
+    direction LR
+    STAGE["stage 구성<br/>지형을 열고 로버를 대수만큼 reference"] --> OVR["USD 파일은 고치지 않고 덮어쓰기<br/>화성 중력과 마찰, 캡슐 바퀴, 넓은 집게<br/>구동 제한, 지형 스캐너, 카메라 끄기"]
+  end
+  TER ~~~ ROV
+  TER --> RUN
+  ROV --> RUN

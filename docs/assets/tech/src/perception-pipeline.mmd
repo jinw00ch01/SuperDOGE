@@ -1,0 +1,16 @@
+%%{init: {"themeVariables": {"fontSize": "22px"}, "flowchart": {"subGraphTitleMargin": {"top": 6, "bottom": 22}, "nodeSpacing": 24, "rankSpacing": 40, "wrappingWidth": 460, "useMaxWidth": false, "htmlLabels": true}} }%%
+flowchart TB
+  subgraph TRAIN["학습 (원본)"]
+    direction LR
+    CAP["Isaac Sim 캡처<br/>광물 3종과 빈 장면"] --> LAB["수동 라벨링<br/>MakeSense"] --> TR["Ultralytics YOLO11n<br/>3 클래스 학습"] --> PT["mineral_yolo_best.pt"]
+  end
+  subgraph BODY["yolo_perception_node · 차체 카메라 (로버마다)"]
+    direction LR
+    NAV["RGB 영상<br/>YOLO 검출 (FP16)"] --> DEP["bbox 가운데 영역의<br/>깊이 중앙값"] --> TF["영상이 찍힌 시각의 자세로<br/>world 좌표 변환"] --> FIL["표면에서 중심으로 보정<br/>회전 중 검출 제외"] --> MM["mission_manager<br/>본 광물 기억, 접근"]
+  end
+  subgraph WRIST["yolo_perception_node · 손목 카메라"]
+    direction LR
+    WR["RGB 영상 검출<br/>집는 동안만 구독"] --> WD["카메라 좌표의<br/>광물 위치"] --> ARM["arm_executor<br/>집기 직전 수평 위치 보정"]
+  end
+  TRAIN --> BODY
+  BODY --> WRIST

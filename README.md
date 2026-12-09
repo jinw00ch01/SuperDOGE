@@ -48,7 +48,7 @@ https://github.com/user-attachments/assets/bcdd5f58-404b-4bd7-9898-60ec327719f2
 | 임무 | 탐색, 광물 접근, 집기를 목표 수량까지 되풀이한 뒤 기지로 복귀 |
 | 로버 | 6륜 차체, 6축 팔(M0609 모델), 넓은 평행 집게. 최대 3 대를 동시에 운용 |
 | 센서 | RGB-D 카메라, 손목 카메라, 지형 스캐너(360° 거리 센서), odom(시뮬레이터 정답값) |
-| 소프트웨어 | ROS 2 Jazzy, Isaac Sim 5.1(PhysX), Python, YOLO, PyTorch(PPO 학습) |
+| 소프트웨어 | ROS 2 Jazzy, Isaac Sim 5.1(PhysX, OpenUSD, OmniGraph), Python, Ultralytics YOLO, PyTorch(PPO 학습) |
 | 실행 환경 | Ubuntu 24.04, RTX 5060 Laptop(8 GB) 노트북 한 대 |
 | 규모 | 패키지 7개, Python 약 19,000줄, 개선 작업 커밋 45건(원본 이력 194건 위에 쌓음) |
 
@@ -177,6 +177,8 @@ stateDiagram-v2
 
 ## 5. 핵심 기술
 
+아래 표는 SuperDOGE 에서 손본 영역을 한 줄씩 요약한 것이다. 원본에서 가져온 기술과 그 위에 바꾼 것은 [5.1](#51-원본에서-이어-쓰는-기술)부터 기술별로 풀어 썼다.
+
 | 영역 | 구현 요점 | 문서 |
 |---|---|---|
 | **물리 모델** | 화성 중력 3.72 m/s², 레골리스와 바위의 접촉 마찰, 중력에 맞춘 속도와 가속 제한. 바퀴 충돌 형상을 축 중심의 캡슐로 교정 | [physics](docs/engineering/physics-and-traction.md) |
@@ -194,6 +196,159 @@ stateDiagram-v2
   <img src="docs/assets/three_rovers.gif" alt="로버 세 대의 추적 카메라 영상을 나란히 놓은 화면. 왼쪽 로버는 광물 앞에 서 있고 나머지 둘은 주행 중이다" width="960"><br>
   <sub>로버 3 대 운용. 표준 시험(terrain_00015)의 같은 12 초를 로버별 추적 카메라로 본 장면이고 2 배속이다. 왼쪽 로버는 광물을 집고 있고 나머지 두 대는 탐색 중이다.</sub>
 </p>
+
+### 5.1 원본에서 이어 쓰는 기술
+
+원본 [`a-2_isaac`](https://github.com/sungyu-sung/a-2_isaac) 은 2026년 5월에 다섯 명이 환경, 인식과 팔, 주행, 통합, 위치 추정을 나눠 맡아 만든 팀 프로젝트다. SuperDOGE 는 그 코드와 자산에서 출발했다. 아래 표에 기술마다 원본에서 가져온 것과 여기서 바꾼 것을 나눠 적었고, 이어지는 절에서 하나씩 설명한다.
+
+| 기술 | 원본에서 만든 것 | SuperDOGE 에서 바꾼 것 | 절 |
+|---|---|---|---|
+| ROS 2, Isaac Sim | ROS 2 Humble, Isaac Sim 5.1, 패키지 8개 | Ubuntu 24.04 와 ROS 2 Jazzy 로 옮김, 패키지 7개 | [5.9](#59-원본에서-가져오지-않은-것) |
+| OpenUSD 자산 | 지형 30개, 광물 3종, 로버 `vehicle_v3.usd` | 파일은 그대로 두고 실행할 때 물리, 바퀴, 집게를 덮어쓴다 | [5.2](#52-openusd-자산-지형-광물-로버) |
+| OmniGraph ActionGraph | 센서 발행, 주행, 팔, 집기를 USD 안의 그래프로 처리 | 그래프의 스크립트를 로버마다 고치고 구독자 없는 카메라를 끈다 | [5.3](#53-actiongraph-와-ros-2-브리지) |
+| YOLO | Isaac Sim 에서 찍은 영상으로 학습한 3 클래스 검출기 | 가중치는 그대로 쓰고 좌표 변환과 추론 경로를 고쳤다 | [5.4](#54-yolo-광물-검출) |
+| 팔 기구학 | numpy 로 쓴 DH 와 DLS-IK | DH 를 USD 관절 프레임에 맞추고 손목 카메라 보정을 넣었다 | [5.5](#55-팔-기구학과-집게) |
+| 집게와 파지 | RG2-FT 집게, 광물을 FixedJoint 로 붙이는 부착 | 넓은 평행 집게로 조여서 마찰로 든다 | [5.5](#55-팔-기구학과-집게) |
+| 탐색과 경로 | BCD 탐색, A*, 미리 만든 장애물 지도 | 같은 계획기에 주행 중 만든 지도를 넣는다 | [5.6](#56-탐색-경로-계획-임무-관리) |
+| 임무 관리 | 상태 기계, 수동 모드, 로버 2 대 | 넘어짐 복구 단계와 운영자 명령을 더하고 로버 3 대로 늘렸다 | [5.6](#56-탐색-경로-계획-임무-관리) |
+| PhysX | 지구 중력, 기본 마찰 | 화성 중력과 마찰, 캡슐 바퀴 | [5.7](#57-physx-물리와-강화학습) |
+| 강화학습 | 원본 저장소에는 코드가 없다 | PyTorch 로 쓴 PPO 와 정책 세 개 | [5.7](#57-physx-물리와-강화학습) |
+| Web HUD | Flask, Socket.IO, `web_video_server` | 영상 중계를 직접 만들어 포트 하나로 합쳤다 | [5.8](#58-web-hud-와-영상-중계) |
+| 위치 추정 | EKF 패키지가 있었지만 시연은 정답 odom 으로 했다 | 패키지를 빼고 정답 odom 을 쓴다 | [5.9](#59-원본에서-가져오지-않은-것) |
+
+### 5.2 OpenUSD 자산: 지형, 광물, 로버
+
+지형, 광물, 로버는 모두 USD 파일이고 원본에서 만든 것을 고치지 않고 쓴다. `vehicle_v3.usd` 와 지형 30개의 파일은 원본 저장소의 것과 해시가 같다. SuperDOGE 가 바꾼 물리와 형상은 시뮬레이터가 뜰 때 stage 위에 덮어쓴다.
+
+<p align="center">
+  <img src="docs/assets/tech/usd-pipeline.png" alt="USD 자산이 만들어져 실행에 쓰이는 순서를 그린 그림. 위 칸은 지형 생성기가 heightmap.npy, obstacle_grid.npy, meta.json 과 USD 세 개를 만들고 worlds/terrain_NNNNN.usd 로 합성하는 과정, 가운데 칸은 차체, M0609 팔, RG2-FT, 카메라를 조립해 vehicle_v3.usd 로 flatten 하는 과정, 아래 칸은 run_vehicle_v3.py 가 지형을 열고 로버를 reference 한 뒤 중력, 마찰, 바퀴, 집게를 덮어쓰는 과정이다" width="900"><br>
+  <sub>USD 자산이 만들어지는 순서와 실행할 때 쓰이는 방식. 위 두 칸은 원본에서 만든 파일이고 아래 칸이 SuperDOGE 의 실행 스크립트다. 그림 원본은 <code>docs/assets/tech/src/</code> 에 있다.</sub>
+</p>
+
+지형은 원본의 지형 생성기가 seed 하나로 만든다. 넓은 기복에 크레이터, 언덕, 능선을 더해 높이 지도를 만들고, 기울기가 25° 를 넘는 칸과 바위, 구조물이 차지한 칸을 장애물 격자에 표시한다. 결과는 `heightmap.npy`, `obstacle_grid.npy`, `meta.json` 과 USD 세 개로 나온다. `terrain_only.usd` 는 높이 지도를 `UsdGeom.Mesh` 로 옮기고 `UsdPhysics` 충돌 속성을 붙인 파일이다. 바위(`rocks_merged.usd`)와 구조물(`epic_obstacles.usd`)은 따로 저장하고, `worlds/terrain_NNNNN.usd` 가 이 셋을 reference 로 불러 한 장면으로 합친다. `meta.json` 에는 광물의 위치와 가치, 기지, 출발 후보 자리, 마찰 구역이 들어 있다. 지형 하나는 가로세로 50 m 에 격자 5 cm 이고, 저장소에 30 개가 들어 있다. 생성기 코드는 원본 저장소에만 있다.
+
+<p align="center">
+  <img src="docs/assets/tech/terrain-map.png" alt="terrain_00015 지형을 위에서 본 그림 두 장. 왼쪽은 높이 지도 위에 기지, 구조물 네 개, 광물 열두 개, 출발 후보 자리를 표시한 것이고 오른쪽은 장애물 격자를 흑백으로 그린 것이다" width="900"><br>
+  <sub>표준 시험에 쓰는 terrain_00015. 왼쪽은 <code>heightmap.npy</code> 에 <code>meta.json</code> 의 기지, 구조물, 광물, 출발 후보 자리를 겹친 것이고, 오른쪽은 생성기가 같이 만든 <code>obstacle_grid.npy</code> 다. 원본은 오른쪽 지도를 그대로 경로 계획에 썼고, SuperDOGE 는 평가할 때만 쓴다.</sub>
+</p>
+
+광물은 세 종류다. 파란 결정(`blue_mineral`), 노란 결정(`yellow_mineral`), 초록 상자(`green_gas`)가 각각 USD 파일 하나이고, 지형 장면 안에서는 convex hull 충돌을 가진 rigid body 로 놓인다. YOLO 클래스 이름, `meta.json` 의 type, USD prim 이름이 모두 같은 문자열을 쓴다. 원본에서 0.3 kg 이던 질량은 SuperDOGE 가 실행할 때 4 kg 으로 덮어쓴다.
+
+<p align="center">
+  <img src="docs/assets/tech/minerals.png" alt="광물 모델 세 개. 왼쪽부터 파란 결정 묶음, 초록 정육면체, 노란 결정 묶음" width="520"><br>
+  <sub>광물 3종. 왼쪽부터 <code>blue_mineral</code>, <code>green_gas</code>, <code>yellow_mineral</code>. 원본 발표 자료의 그림이다.</sub>
+</p>
+
+로버는 공개된 6륜 로버 모델(AAU Mars Rover)에서 출발했다. 원본 팀이 그 위에 Doosan M0609 팔, RG2-FT 집게, 차체 카메라와 손목 카메라, 적재함을 올리며 판을 거듭했고, 마지막 판인 `vehicle_v3.usd` 는 ActionGraph 까지 넣은 뒤 `stage.Flatten()` 으로 다른 파일을 참조하지 않는 단일 파일로 만든 것이다. 지형에 reference 하고 재생하면 ROS 2 토픽이 바로 나온다.
+
+SuperDOGE 는 이 파일을 열어 고치지 않는다. `run_vehicle_v3.py` 가 지형을 열고 로버를 대수만큼 reference 한 다음, 스크립트 하나가 한 가지씩 덮어쓴다. `planet_physics.py` 는 중력과 마찰과 광물 질량을, `wheel_colliders.py` 는 바퀴 충돌 형상을, `wide_gripper.py` 는 집게를, `drive_limits.py` 는 구동 제한을 맡는다. 덮어쓰기마다 실행 옵션이 있어서 옵션을 원본 값으로 돌리면 원본 동작이 그대로 나온다.
+
+<p align="center">
+  <img src="docs/assets/tech/rover-original-vs-superdoge.png" alt="로버 모델 두 장. 왼쪽은 원본으로 팔 끝에 손가락 두 개짜리 작은 RG2-FT 집게가 달려 있고, 오른쪽은 SuperDOGE 로 팔 끝에 넓은 판 두 개로 된 평행 집게가 달려 있다" width="900"><br>
+  <sub>같은 <code>vehicle_v3.usd</code> 다. 왼쪽은 원본 발표 자료에 실린 모습이고, 오른쪽은 SuperDOGE 가 실행 중에 집게를 바꿔 단 뒤 시뮬레이터에서 찍은 것이다.</sub>
+</p>
+
+### 5.3 ActionGraph 와 ROS 2 브리지
+
+시뮬레이터와 ROS 2 사이의 연결은 `vehicle_v3.usd` 안에 저장된 OmniGraph ActionGraph 가 맡는다. 원본의 `build_vehicle_v3.py` 가 이 그래프를 만들어 USD 에 넣었다. 그래서 로버를 장면에 올리기만 하면 센서 토픽이 발행되고 주행 명령이 바퀴로 전달된다.
+
+<p align="center">
+  <img src="docs/assets/tech/action-graph.png" alt="ActionGraph 의 노드 연결을 여섯 줄로 정리한 표 그림. cmd_vel 은 Ackermann 변환 스크립트를 거쳐 ArticulationController 로, arm/joint_command 는 팔 관절로, grasp/command 는 광물을 FixedJoint 로 붙이는 스크립트로 들어간다. 반대 방향으로는 IMU 와 관절 상태, 카메라 영상, 정답 odom 이 ROS 2 토픽으로 나간다. 오른쪽 열에는 SuperDOGE 가 실행할 때 바꾸는 것이 적혀 있다" width="900"><br>
+  <sub><code>vehicle_v3.usd</code> 의 ActionGraph. 위 세 줄은 ROS 2 에서 시뮬레이터로 들어가는 명령이고 아래 세 줄은 시뮬레이터에서 나오는 센서 값이다. 오른쪽 열이 SuperDOGE 가 덧붙인 부분이다.</sub>
+</p>
+
+주행은 `cmd_vel` 을 받은 ScriptNode 가 6륜 Ackermann 조향각과 바퀴 속도로 바꿔 ArticulationController 에 넘긴다. 팔은 `arm/joint_command` 의 관절각을 그대로 받는다. 카메라는 RenderProduct 를 만들어 `ROS2CameraHelper` 로 RGB, 깊이, camera_info 를 발행한다. 정답 odom 은 ScriptNode 가 로버의 world 자세를 읽어 `ground_truth/odom` 으로 내보낸다.
+
+집기 명령은 `Twist` 메시지를 빌려 쓴다. `grasp/command` 의 `angular.x` 부호가 집기와 놓기를 뜻하고, 원본의 스크립트는 팔 받침대에서 2.5 m 안에 있는 가장 가까운 광물을 FixedJoint 로 손가락에 붙였다.
+
+SuperDOGE 가 이 그래프에서 바꾼 것은 세 가지다.
+
+- 구동 제한. `drive_limits.py` 가 Ackermann 변환 스크립트를 바꿔서, 중력에 맞춘 속도와 가속 상한을 바퀴 명령 바로 앞에서 건다.
+- 로버별 스크립트. ScriptNode 의 전역 변수는 같은 스크립트를 쓰는 노드끼리 공유된다. 로버를 여러 대 올리면 상태가 섞이므로, 로버마다 USD 사본을 만들고 스크립트와 토픽 이름을 로버 이름에 맞게 고친다.
+- 카메라 끄기. `camera_gate.py` 가 구독자가 없는 카메라의 RenderProduct 를 꺼서 보지 않는 영상은 렌더하지 않는다.
+
+마찰 파지에서는 그래프의 부착 스크립트를 쓰지 않는다. `run_vehicle_v3.py` 안의 rclpy 노드가 `grasp/command` 를 직접 받아 집게를 여닫는다.
+
+### 5.4 YOLO 광물 검출
+
+광물 검출기는 원본에서 학습한 가중치 `mineral_yolo_best.pt` 를 그대로 쓴다. 클래스는 `blue_mineral`, `yellow_mineral`, `green_gas` 세 개다. 원본 문서와 학습 스크립트의 기본값은 YOLOv8n 으로 적혀 있는데, 저장소에 든 가중치를 열어 보면 Ultralytics YOLO11n 구조다.
+
+<p align="center">
+  <img src="docs/assets/tech/perception-pipeline.png" alt="인식 과정을 세 줄로 그린 그림. 첫 줄은 Isaac Sim 캡처, MakeSense 라벨링, YOLO11n 학습, 가중치 파일로 이어지는 학습 과정. 둘째 줄은 차체 카메라 영상에서 YOLO 검출, 깊이 중앙값, world 좌표 변환, 보정과 제외를 거쳐 mission_manager 로 가는 과정. 셋째 줄은 손목 카메라 검출이 arm_executor 의 수평 위치 보정으로 가는 과정" width="900"><br>
+  <sub>학습은 원본에서 한 번 했고, 아래 두 줄이 SuperDOGE 의 <code>yolo_perception_node</code> 가 로버마다 실행하는 추론 경로다.</sub>
+</p>
+
+학습 영상은 전부 Isaac Sim 에서 찍었다. 지형 위에 광물을 놓고 로버 카메라와 같은 내부 파라미터로 캡처했고(`manual_capture.py`), 광물이 없는 장면도 따로 모았다(`negative_capture.py`). 광물 영상이 641장, 빈 장면이 104장이다. 라벨은 색 기반 자동 라벨링을 먼저 시도했다가 MakeSense 에서 손으로 다시 그렸다. `build_yolo_dataset.py` 가 학습용과 검증용으로 나누고 `train_yolo.py` 가 Ultralytics 로 학습한다.
+
+<p align="center">
+  <img src="docs/assets/tech/yolo-dataset-samples.jpg" alt="Isaac Sim 화성 지형에서 찍은 학습 영상 세 장. 붉은 지면 위에 파란 결정, 노란 결정, 초록 상자가 하나씩 놓여 있고 아래에 클래스 이름이 적혀 있다" width="900"><br>
+  <sub>학습 영상의 예. 클래스마다 한 장씩이고 원본 발표 자료에서 가져왔다.</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="58%" align="center"><img src="docs/assets/tech/yolo-training-curves.png" alt="YOLO 학습 곡선 열 개. 학습과 검증의 box, cls, dfl 손실이 내려가고 precision, recall, mAP50 이 1 가까이 올라간다"><br><sub>학습 곡선. 손실과 precision, recall, mAP.</sub></td>
+    <td width="42%" align="center"><img src="docs/assets/tech/yolo-confusion-matrix.png" alt="정규화한 혼동 행렬. blue_mineral, yellow_mineral, green_gas 의 대각선 값이 모두 1.00 이고 배경 열에 blue_mineral 0.73, yellow_mineral 0.27 이 있다"><br><sub>검증 세트의 혼동 행렬. 세 클래스가 서로 섞이지 않았다. 배경을 광물로 본 오검출은 파란 결정과 노란 결정 쪽에 있었다.</sub></td>
+  </tr>
+</table>
+
+검출 상자만으로는 로버가 광물로 갈 수 없다. `yolo_perception_node` 가 상자와 깊이 영상을 합쳐 world 좌표를 구한다. 원본에서는 이 좌표가 2.5 m 안에서 수평으로 18.7 cm, 높이로 46 cm 어긋났고, 팔은 그 높이 오차를 `ik_descend_dz=-0.40` 이라는 고정값으로 상쇄하고 있었다. 원인을 찾아보니 검출 상자는 정확했고 좌표 변환이 틀려 있었다. SuperDOGE 에서 고친 것은 다음과 같다.
+
+- 카메라 위치. 원본은 카메라 장착 위치를 추정값으로 넣고 있었다. odom 의 기준점이 팔 받침대라는 것을 확인하고, 거기서 카메라까지의 실제 거리로 바꿨다.
+- 차체 기울기. yaw 만 쓰던 변환에 roll 과 pitch 를 넣었다.
+- 시각 맞추기. 영상이 찍힌 시각의 자세를 odom 보간으로 구해 그 자세로 변환한다.
+- 깊이 값. 상자 가운데 영역의 깊이 중앙값을 쓰고, 표면까지의 거리를 광물 중심까지의 거리로 보정한다.
+- 걸러 내기. 로버가 빠르게 도는 동안의 검출은 버린다. 가까이 가서 상자가 화면 밖으로 잘리면 잘리기 전에 본 위치를 쓴다.
+
+그 결과 수평 오차는 3.7 cm, 높이 오차는 3.6 cm 가 됐고 `ik_descend_dz` 는 지웠다.
+
+<p align="center">
+  <img src="docs/assets/tech/yolo-detection.jpg" alt="로버 차체 카메라 영상. 붉은 지형의 바위 위에 놓인 초록 상자에 green_gas 0.84 라고 적힌 검출 상자가 그려져 있다" width="720"><br>
+  <sub>차체 카메라의 검출 화면. 바위 위에 놓인 <code>green_gas</code> 를 잡았다. 원본 발표 자료의 장면이다.</sub>
+</p>
+
+추론 경로도 손봤다. GPU 에서는 FP16 으로 추론하고, 같은 영상을 두 번 추론하던 경로를 없앴다. 손목 카메라는 집는 단계(`PICK_READY`)이거나 HUD 에서 보고 있을 때만 구독한다. 손목 카메라 검출은 집기 직전에 손끝의 수평 위치를 고치는 데 쓰고, 이때 자기 집게가 찍힌 점은 팔 쪽(`arm_executor_node`)에서 집게 자리를 계산해 뺀다([5.5](#55-팔-기구학과-집게)).
+
+### 5.5 팔 기구학과 집게
+
+팔은 Doosan M0609 모델이다. 원본의 `kinematics.py` 가 DH 파라미터로 정기구학을 풀고 감쇠 최소제곱(DLS)으로 역기구학을 푼다. 외부 기구학 라이브러리 없이 numpy 로만 썼다. 집는 순서는 접근, 하강, 집기, 들기, 적재함으로 돌리기, 놓기를 차례로 밟는 상태 기계(`arm_executor_node`)다.
+
+SuperDOGE 에서 고친 것은 세 가지다.
+
+- DH 값. 원본의 DH 는 손끝 link 를 1.8 cm 높게, 6 mm 옆으로 계산했다. USD 의 관절 프레임을 읽어 0.3 mm 안으로 맞췄다.
+- 손목 카메라 보정. 원본은 손목 카메라의 장착 자세가 추정값이라 쓰지 못했다. USD 에서 읽은 값으로 바꾸고, 손끝을 광물 위로 가져간 뒤 위에서 내려다본 검출로 수평 위치를 고친다. 손끝과 광물 중심의 수평 거리가 평균 4.0 cm 에서 1.4 cm 로 줄었다.
+- 집게. RG2-FT 는 10 cm 까지만 벌어지는데 광물은 17×19×23 cm 다. 쥘 수 없어서 원본은 광물을 손가락에 붙였다. SuperDOGE 는 `wide_gripper.py` 가 실행 중에 33 cm 까지 벌어지는 평행 집게를 만들어 달고, 조여서 마찰로 든다. 부착용 joint 는 없다.
+
+두 방식을 같은 광물로 찍은 영상은 [파지 문서](docs/engineering/grasping.md)에 있다.
+
+### 5.6 탐색, 경로 계획, 임무 관리
+
+탐색 경로는 BCD(boustrophedon cellular decomposition)로 지도를 훑는 순서를 정하고, 지점 사이의 이동은 8방향 A* 로 찾은 뒤 꺾이는 점을 줄인다. 가 본 곳은 안개 지도(fog map)에 기록한다. 이 계획기들은 원본의 것이다.
+
+달라진 것은 계획기에 넣는 지도다. 원본은 지형 생성기가 만들어 둔 `obstacle_grid.npy` 를 읽었으므로 로버가 출발 전부터 모든 장애물을 알고 있었다. SuperDOGE 는 빈 지도로 출발한다. `hazard_map_node` 가 깊이 영상의 점을 10 cm 격자에 모아 평면을 맞추고, 기울기나 단차가 큰 칸을 위험 지도에 쌓는다. 로버 위 기둥의 지형 스캐너(360° 거리 센서)는 주변 높이 지도를 만든다. 새로 본 장애물이 경로를 막으면 다시 계획한다. `map_source:=prebuilt` 로 실행하면 원본 방식으로 돌아간다.
+
+임무는 `mission_manager_node` 의 상태 기계가 관리한다. 탐색, 접근, 집기, 기지 복귀, 완료의 다섯 단계와 수동 모드, 비상 정지는 원본에서 왔다. SuperDOGE 는 넘어짐 복구(`RECOVERY`) 단계를 더하고 건너뛰기, 재계획, 복귀 취소 같은 운영자 명령을 HUD 버튼에 연결했다. 메시지 정의(`Detection`, `DetectionArray`, `MissionState`, `ExecuteArmTask` 등)는 원본의 `isaac_interfaces` 를 그대로 쓴다.
+
+로버 여러 대는 ROS 2 namespace 로 나눈다. 노드가 토픽을 상대 이름으로 쓰기 때문에 같은 노드를 `rover_1`, `rover_2` 아래에 한 벌씩 띄우면 된다. 원본은 2 대까지 돌렸다. 고른 목표는 공유 토픽으로 알렸지만 본 광물은 각자만 알았다. SuperDOGE 는 3 대로 늘리고 본 광물과 집은 자리까지 공유한다.
+
+### 5.7 PhysX 물리와 강화학습
+
+물리 엔진은 Isaac Sim 의 PhysX 다. 원본은 지구 중력과 기본 마찰 값으로 돌렸다. SuperDOGE 는 `planet_physics.py` 로 화성 중력과 레골리스, 바위의 마찰을 넣고 `meta.json` 의 마찰 구역도 적용한다. 중력이 줄면 같은 속도에서 차체가 더 쉽게 뜨므로 `drive_limits.py` 가 Froude 수를 맞추는 방식으로 속도와 가속 상한을 낮춘다. 바퀴는 mesh 의 convex hull 이던 충돌 형상을 축에 중심을 맞춘 캡슐로 바꿨다(`wheel_colliders.py`). 측정값과 근거는 [물리 문서](docs/engineering/physics-and-traction.md)에 있다.
+
+강화학습은 원본 저장소에서 이어받은 코드가 없다. PPO 를 PyTorch 로 직접 썼고(`isaac_sim/rl/ppo.py`), 학습 환경은 Isaac Sim 한 장면에 로버 16 대를 올려 PhysX tensor API 로 상태를 읽는다. 학습한 가중치는 `.npz` 로 내보내고, ROS 노드는 그 파일을 numpy 로 추론한다. 정책과 평가 결과는 [6장](#6-강화학습)에 있다.
+
+### 5.8 Web HUD 와 영상 중계
+
+관제 화면은 원본에서 Flask 와 Socket.IO 로 만든 것(`mission_web_node`)이 뼈대다. 원본은 카메라 영상을 `web_video_server` 가 다른 포트로 내보냈고 `localhost` 에서만 열 수 있었다. 버튼 9 개는 자리만 있었다.
+
+SuperDOGE 는 영상 중계를 별도 프로세스(`video_hub.py`)로 직접 만들어 HUD 와 같은 포트로 합쳤다. 접속 키를 붙이고 Cloudflare 터널을 연결해 다른 기기와 인터넷에서도 열 수 있다. 버튼 9 개는 실제 운영자 명령으로 연결했고 누른 기록을 남긴다. 화면 구성은 [3장의 관제 화면](#관제-화면-web-hud)에, 구현은 [Web HUD 문서](docs/engineering/web-hud.md)에 있다.
+
+### 5.9 원본에서 가져오지 않은 것
+
+- 위치 추정 패키지. 원본의 `isaac_localization` 은 바퀴 odom, IMU, 태양 방위, 지형 대조를 EKF 로 합치는 패키지였다. 정확도가 모자라 원본 시연도 정답 odom 으로 했다. SuperDOGE 는 이 패키지를 빼고 정답 odom 을 쓴다. 가장 큰 남은 한계이고 [13장](#13-한계와-다음-단계)에 적었다.
+- ROS 2 Humble 환경. Ubuntu 24.04 와 ROS 2 Jazzy 로 옮겼다. Isaac Sim 은 원본과 같은 5.1 이다.
+- 지형 생성기와 로버 조립 스크립트. 결과 파일만 가져왔다. 지형을 새로 만들거나 로버 모델을 다시 조립하려면 원본 저장소의 스크립트가 필요하다.
+- 팀의 강화학습 실험. 원본 팀은 발표 자료에 Isaac Lab 으로 한 장애물 회피와 넘어짐 복구 학습을 실었지만 그 코드는 원본 저장소에 없다.
 
 ## 6. 강화학습
 
